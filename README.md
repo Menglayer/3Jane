@@ -11,9 +11,11 @@
 - Pendle API：`https://api-v2.pendle.finance`
 - Morpho API：`https://api.morpho.org/graphql`
 - Curve API：`https://api.curve.finance/api`
+- Ethereum RPC：读取 `JANE Deposit Helper` 与 `USD3` vault cap
 
 ## 计算说明
 
+- JANE Deposit Cap 通过 `0x2a66f992bf227d2e50ef19edd21503c3c4f3f682` 读取 USD3 vault，并用 `totalAssets + availableDepositLimit` 得到总 cap。
 - 默认持有天数为今天到 `2026-12-17`，也就是 Pendle YT 到期日。
 - 默认参数为 `100M` JANE FDV 和 `3.33B` JANE 数量。
 - JANE 价格按 `JANE FDV / JANE 数量` 计算。

@@ -4,8 +4,10 @@ const DEFAULT_JANE_SUPPLY = 3_330_000_000;
 const DEFAULT_TGE_BOUNDS = { min: 1_111_111_111, max: 6_666_666_666 };
 const YT_EXPIRY_DATE = new Date("2026-12-17T00:00:00Z");
 const CACHE_KEY = "three-jane-farm-calculator-cache-v4";
+const ETH_RPC_URLS = ["https://ethereum-rpc.publicnode.com", "https://cloudflare-eth.com"];
 
 const ADDRESSES = {
+  janeDepositHelper: "0x2a66f992bf227d2e50ef19edd21503c3c4f3f682",
   pendleUsd3Market: "0x4a5067c3ff1abb7449244025b0e37feaf77d8e3e",
   pendleSusd3Market: "0x7972DE1c2f9F11f622a188FBae8c0a943880424F",
   ytUsd3: "0x5cffcc9ddef0fdcf395e2ea24ca5ed5a12032706",
@@ -164,6 +166,7 @@ const state = {
   supplyTouched: false,
   compounding: "simple",
   dataMode: "live",
+  depositCap: null,
 };
 
 const dom = {
@@ -183,6 +186,9 @@ const dom = {
   stripBaseApy: document.querySelector("#stripBaseApy"),
   stripJaneApr: document.querySelector("#stripJaneApr"),
   stripTvl: document.querySelector("#stripTvl"),
+  depositCapMetric: document.querySelector("#depositCapMetric"),
+  depositCapRemaining: document.querySelector("#depositCapRemaining"),
+  depositCapMeta: document.querySelector("#depositCapMeta"),
   janePrice: document.querySelector("#janePrice"),
   ytPriceRow: document.querySelector("#ytPriceRow"),
   ytPosition: document.querySelector("#ytPosition"),
@@ -276,6 +282,76 @@ function parseNumber(value, fallback = 0) {
 
 function getJanePrice() {
   return state.janeSupply > 0 ? state.janeFdv / state.janeSupply : 0;
+}
+
+async function ethCall(to, data) {
+  let lastError;
+  for (const url of ETH_RPC_URLS) {
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "eth_call",
+          params: [{ to, data }, "latest"],
+        }),
+      });
+      const payload = await response.json();
+      if (payload.error) throw new Error(payload.error.message || "RPC call failed");
+      return payload.result;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+  throw lastError || new Error("RPC unavailable");
+}
+
+function padAddressParam(address) {
+  return address.toLowerCase().replace(/^0x/, "").padStart(64, "0");
+}
+
+function decodeAddress(value) {
+  return `0x${value.slice(-40)}`;
+}
+
+function decodeUint(value) {
+  return BigInt(value);
+}
+
+function formatUnits(value, decimals) {
+  return Number(value) / 10 ** decimals;
+}
+
+async function getJaneDepositCap() {
+  const selectors = {
+    usd3: "0xfcd72b86",
+    decimals: "0x313ce567",
+    totalAssets: "0x01e1d114",
+    availableDepositLimit: "0x46aa2f12",
+  };
+  const helper = ADDRESSES.janeDepositHelper;
+  const usd3 = decodeAddress(await ethCall(helper, selectors.usd3));
+  const decimals = Number(decodeUint(await ethCall(usd3, selectors.decimals)));
+  const [totalAssetsRaw, remainingRaw] = await Promise.all([
+    ethCall(usd3, selectors.totalAssets),
+    ethCall(usd3, `${selectors.availableDepositLimit}${padAddressParam("0x0000000000000000000000000000000000000000")}`),
+  ]);
+  const used = formatUnits(decodeUint(totalAssetsRaw), decimals);
+  const remaining = formatUnits(decodeUint(remainingRaw), decimals);
+  const cap = used + remaining;
+
+  return {
+    helper,
+    usd3,
+    used,
+    remaining,
+    cap,
+    usedPct: cap > 0 ? (used / cap) * 100 : 0,
+    remainingPct: cap > 0 ? (remaining / cap) * 100 : 0,
+    updatedAt: Date.now(),
+  };
 }
 
 async function convexCall(kind, path, args = {}) {
@@ -553,12 +629,16 @@ async function loadLiveData() {
   setStatus("正在更新实时数据", "loading");
   dom.refreshButton.disabled = true;
 
-  const [boundsResult, farmResults] = await Promise.all([
+  const [boundsResult, farmResults, depositCapResult] = await Promise.all([
     convexCall("query", "farm:getTTSBounds", {}).catch((error) => {
       console.warn(error);
       return null;
     }),
     Promise.allSettled(FARMS.map((farm) => loadFarm(farm))),
+    getJaneDepositCap().catch((error) => {
+      console.warn(error);
+      return null;
+    }),
   ]);
 
   if (boundsResult?.min && boundsResult?.max) {
@@ -574,10 +654,11 @@ async function loadLiveData() {
 
   const failed = farmResults.filter((result) => result.status === "rejected").length;
   state.farms = farms;
+  state.depositCap = depositCapResult;
   state.dataMode = failed ? "partial" : "live";
   localStorage.setItem(
     CACHE_KEY,
-    JSON.stringify({ farms, tgeBounds: state.tgeBounds, savedAt: Date.now() }),
+    JSON.stringify({ farms, tgeBounds: state.tgeBounds, depositCap: state.depositCap, savedAt: Date.now() }),
   );
 
   dom.refreshButton.disabled = false;
@@ -591,6 +672,7 @@ function loadCachedData() {
     if (cached?.farms?.length) {
       state.farms = cached.farms;
       if (cached.tgeBounds) state.tgeBounds = cached.tgeBounds;
+      if (cached.depositCap) state.depositCap = cached.depositCap;
       configureSupplyControls();
       state.dataMode = "cache";
       setStatus("使用本地缓存", "error");
@@ -775,6 +857,24 @@ function renderPositionDetails(farm, principal, projection) {
   dom.ytBaseInterest.textContent = `${formatUsd(ytMetrics.grossBaseYield)} (${formatPercent(ytMetrics.grossBaseApr)})`;
 }
 
+function renderDepositCap() {
+  const cap = state.depositCap;
+  dom.depositCapMetric.classList.remove("is-warning", "is-danger");
+  if (!cap) {
+    dom.depositCapRemaining.textContent = "--";
+    dom.depositCapMeta.textContent = "--";
+    return;
+  }
+
+  dom.depositCapRemaining.textContent = formatUsd(cap.remaining, cap.remaining >= 1_000_000);
+  dom.depositCapMeta.textContent = `${formatUsd(cap.used, true)} / ${formatUsd(cap.cap, true)} 已用 (${formatPercent(cap.usedPct)})`;
+  if (cap.remainingPct <= 0.1) {
+    dom.depositCapMetric.classList.add("is-danger");
+  } else if (cap.remainingPct <= 5) {
+    dom.depositCapMetric.classList.add("is-warning");
+  }
+}
+
 function renderResults() {
   const farm = selectedFarm();
   const principal = Math.max(0, state.amount);
@@ -803,6 +903,7 @@ function renderResults() {
   dom.dataSource.textContent = state.dataMode === "live" ? "实时" : state.dataMode === "cache" ? "缓存" : "部分";
 
   renderPositionDetails(farm, principal, projection);
+  renderDepositCap();
   renderProjection(farm, principal, days);
 }
 
