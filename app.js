@@ -3,13 +3,15 @@ const DEFAULT_JANE_FDV = 100_000_000;
 const DEFAULT_JANE_SUPPLY = 3_330_000_000;
 const DEFAULT_TGE_BOUNDS = { min: 1_111_111_111, max: 6_666_666_666 };
 const YT_EXPIRY_DATE = new Date("2026-12-17T00:00:00Z");
-const CACHE_KEY = "three-jane-farm-calculator-cache-v4";
+const CACHE_KEY = "three-jane-farm-calculator-cache-v5";
 const ETH_RPC_URLS = ["https://ethereum-rpc.publicnode.com", "https://cloudflare-eth.com"];
 
 const ADDRESSES = {
   janeDepositHelper: "0x2a66f992bf227d2e50ef19edd21503c3c4f3f682",
   pendleUsd3Market: "0x4a5067c3ff1abb7449244025b0e37feaf77d8e3e",
   pendleSusd3Market: "0x7972DE1c2f9F11f622a188FBae8c0a943880424F",
+  usd3: "0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc",
+  susd3: "0xf689555121e529ff0463e191f9bd9d1e496164a7",
   ytUsd3: "0x5cffcc9ddef0fdcf395e2ea24ca5ed5a12032706",
   ytSusd3: "0xC7Aa07578e1F7b3E2c567F8feCE72Ee1FD218437",
   curvePool: "0x7BA89Bc658c07569cfa6d7947adAA80181a24568",
@@ -81,6 +83,7 @@ const FARMS = [
     asset: "USD3",
     icon: ASSETS.ytUsd3,
     ytAddress: ADDRESSES.ytUsd3,
+    underlyingAddress: ADDRESSES.usd3,
     base: { type: "pendle", market: ADDRESSES.pendleUsd3Market, mode: "yt", label: "底层 APY" },
     emissionsKey: "PENDLE_YT",
     tvlKey: "PENDLE_YT",
@@ -115,6 +118,7 @@ const FARMS = [
     asset: "sUSD3",
     icon: ASSETS.ytSusd3,
     ytAddress: ADDRESSES.ytSusd3,
+    underlyingAddress: ADDRESSES.susd3,
     base: { type: "pendle", market: ADDRESSES.pendleSusd3Market, mode: "yt", label: "底层 APY" },
     emissionsKey: "PENDLE_SUSD3_YT",
     tvlKey: "PENDLE_SUSD3_YT",
@@ -515,9 +519,12 @@ async function getBaseApy(farm) {
       return { min: value, label: farm.base.label };
     }
     case "pendle": {
-      const [market, ytPrice, orderbookSize] = await Promise.all([
+      const [market, ytPrice, underlyingPrice, orderbookSize] = await Promise.all([
         getPendleMarket(farm.base.market),
         farm.ytAddress ? getPendleAssetPrice(farm.ytAddress) : Promise.resolve(null),
+        farm.underlyingAddress
+          ? getPendleAssetPrice(farm.underlyingAddress)
+          : Promise.resolve(null),
         getPendleOrderbookSize(farm.base.market).catch(() => 0),
       ]);
       const details = market.details || {};
@@ -529,6 +536,7 @@ async function getBaseApy(farm) {
         min: value,
         label: farm.base.label,
         ytPrice,
+        underlyingPrice,
         externalTvl: Number(details.liquidity ?? details.totalTvl ?? 0) + Number(orderbookSize || 0),
       };
     }
@@ -553,7 +561,9 @@ function getEmissionDenominator(emissions) {
 }
 
 function getRewardMetrics(farm, rewardBase, principal, activeDays, annualizeDays = activeDays) {
-  const denominator = Number(farm.tvl || 0);
+  const denominator = Number(
+    farm.base?.mode === "yt" ? farm.rewardDenominator : farm.tvl,
+  );
   const totalWeeklyJane = Number(farm.emissions || 0);
   const weeklyJaneAmount =
     denominator > 0 && totalWeeklyJane > 0 && rewardBase > 0
@@ -579,19 +589,27 @@ function normalizeFarmData(farm, base, emissions, tvl) {
   const baseMin = Number(base.min || 0);
   const tvlNumber = Number(tvl);
   const rewardDenominator = getEmissionDenominator(emissions);
+  const ytPrice = Number(base.ytPrice || 0);
+  const underlyingPrice = Number(base.underlyingPrice || 0);
+  const ytLeverage =
+    farm.base?.mode === "yt" && ytPrice > 0 && underlyingPrice > 0
+      ? underlyingPrice / ytPrice
+      : 0;
   let tvlValue =
     Number.isFinite(tvlNumber) && tvlNumber > 0
       ? tvlNumber
       : Number(emissions?.tvl || base.externalTvl || 0);
-  if (farm.base?.mode === "yt" && base.ytPrice > 0 && rewardDenominator > 0) {
-    tvlValue = rewardDenominator * base.ytPrice;
+  if (ytLeverage > 0 && rewardDenominator > 0) {
+    tvlValue = rewardDenominator / ytLeverage;
   }
 
   return {
     ...farm,
     baseLabel: base.label,
     baseMin,
-    ytPrice: Number(base.ytPrice || 0),
+    ytPrice,
+    underlyingPrice,
+    ytLeverage,
     tvl: tvlValue,
     rewardDenominator,
     emissions: Number(emissions?.emissions || 0),
@@ -686,23 +704,32 @@ function loadCachedData() {
 }
 
 function getYtMetrics(farm, principal = state.amount, days = state.days) {
-  if (farm.base?.mode !== "yt" || !(farm.ytPrice > 0) || !(principal > 0)) return null;
+  if (
+    farm.base?.mode !== "yt" ||
+    !(farm.ytPrice > 0) ||
+    !(farm.underlyingPrice > 0) ||
+    !(principal > 0)
+  ) return null;
 
   const remainingDays = daysUntilExpiry();
   const activeDays = Math.min(Math.max(1, days), remainingDays);
   const units = principal / farm.ytPrice;
-  const grossBaseYield = units * (farm.baseMin / 100) * (activeDays / 365);
+  const leverage = farm.underlyingPrice / farm.ytPrice;
+  const rewardNotional = principal * leverage;
+  const grossBaseYield = rewardNotional * (farm.baseMin / 100) * (activeDays / 365);
   const maturityCost = principal * Math.min(activeDays / remainingDays, 1);
   const netBaseYield = grossBaseYield - maturityCost;
   const grossBaseApr = (grossBaseYield / principal) * (365 / days) * 100;
   const maturityCostApr = (maturityCost / principal) * (365 / days) * 100;
   const baseApr = (netBaseYield / principal) * (365 / days) * 100;
-  const rewardMetrics = getRewardMetrics(farm, principal, principal, activeDays, days);
+  const rewardMetrics = getRewardMetrics(farm, rewardNotional, principal, activeDays, days);
   const totalValue = netBaseYield + rewardMetrics.janeValue;
   const totalApr = baseApr + rewardMetrics.janeApr;
 
   return {
     units,
+    leverage,
+    rewardNotional,
     activeDays,
     grossBaseYield,
     maturityCost,
@@ -728,7 +755,8 @@ function adjustedRates(farm, days = state.days, principal = state.amount) {
       baseApr: ytMetrics.baseApr,
       janeApr: ytMetrics.janeApr,
       totalApr: ytMetrics.totalApr,
-      janeAprPerNotional: ytMetrics.janeApr * farm.ytPrice,
+      janeAprPerNotional:
+        ytMetrics.leverage > 0 ? ytMetrics.janeApr / ytMetrics.leverage : 0,
     };
   }
 
@@ -827,7 +855,8 @@ function renderProjection(farm, principal, days) {
 }
 
 function renderPositionDetails(farm, principal, projection) {
-  const isYt = farm.base?.mode === "yt" && farm.ytPrice > 0;
+  const isYt =
+    farm.base?.mode === "yt" && farm.ytPrice > 0 && farm.underlyingPrice > 0;
   const rewardMetrics = projection.rewardMetrics;
   const hasRewards = rewardMetrics && rewardMetrics.totalWeeklyJane > 0;
   dom.ytPriceRow.hidden = !isYt;
@@ -852,7 +881,7 @@ function renderPositionDetails(farm, principal, projection) {
   if (!isYt) return;
 
   const ytMetrics = getYtMetrics(farm, principal, state.days);
-  dom.ytPosition.textContent = `${formatTokenPrice(farm.ytPrice)} / ${formatTokenAmount(ytMetrics.units)} YT`;
+  dom.ytPosition.textContent = `${formatTokenPrice(farm.ytPrice)} / ${ytMetrics.leverage.toFixed(2)}x / ${formatTokenAmount(ytMetrics.units)} YT`;
   dom.ytMaturityCost.textContent = `-${formatUsd(ytMetrics.maturityCost)} (${formatPercent(-ytMetrics.maturityCostApr)})`;
   dom.ytBaseInterest.textContent = `${formatUsd(ytMetrics.grossBaseYield)} (${formatPercent(ytMetrics.grossBaseApr)})`;
 }
