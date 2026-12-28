@@ -432,6 +432,29 @@ body:has(dialog[open]){overflow:hidden}
 #quoteBox button{color:#2458da}
 #strategies td small{display:block;white-space:nowrap}
 @media(max-width:740px){.walletGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.portfolio input{grid-column:1/-1}.walletGrid div{padding:10px}.portfolio .heading{flex-wrap:wrap;gap:6px}}
+.forecast{margin:var(--gap) 0}
+.forecastFields{display:grid;grid-template-columns:repeat(auto-fit,minmax(168px,1fr));gap:12px;margin:18px 0 12px}
+.forecastFields label,.forecastOptions{font-size:13px;color:#465873}
+.forecastFields label{min-width:0}
+.forecastFields input,.forecastFields select{appearance:auto;display:block;margin-top:7px;width:100%;min-width:0;padding:0 10px;height:42px;color:var(--ink);font-weight:550;font-size:14px;font-family:inherit;border:1px solid var(--edge);border-radius:10px;background:white}
+.forecastOptions{display:flex;flex-wrap:wrap;align-items:center;gap:8px 18px}
+.forecastOptions input{vertical-align:middle;accent-color:var(--blue)}
+#forecastWallet{margin:16px 0;border:1px solid #dbe6ff;border-radius:14px;padding:14px 16px;background:linear-gradient(110deg,#f0f5ff,#fafcff)}
+#forecastWallet:empty{display:none}
+#forecastWallet strong{font-size:24px;letter-spacing:-.7px;color:#164cdf}
+#forecastWallet .walletRow{display:flex;justify-content:space-between;gap:5px;flex-wrap:wrap}
+#forecastNumbers .warning,#farmStatus.warning{color:#a05409}
+#useSupply{margin-top:10px}
+#useSupply:disabled{color:#8594ad;cursor:default}
+#farmHistory{display:grid;gap:5px;margin:10px 0;font-size:12px;font-variant-numeric:tabular-nums}
+#farmHistory div{display:grid;align-items:center;grid-template-columns:80px 1fr 94px;text-align:right;gap:10px}
+#farmHistory i{background:#95b5ff;border-radius:4px;height:9px}
+#farmHistory div:last-child i{background:#2358eb}
+@media(max-width:740px){.forecastFields{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 8px}.forecastFields label{font-size:12px}.forecastFields input,.forecastFields select{font-size:13px;padding:0 5px}.forecastOptions{font-size:12px}#forecastWallet{padding:12px}.forecast .walletGrid b{font-size:15px}}
+.forecastOptions label{display:flex;align-items:center;gap:6px}
+.forecastOptions input[type=checkbox]{margin:0;flex:none;width:15px;height:15px}
+#forecastWallet .walletRow span{font-variant-numeric:tabular-nums}
+@media(max-width:740px){#forecastWallet .walletRow span{order:3;flex-basis:100%}.forecastOptions label{font-size:11px}}
 </style>
 </head>
 <body>
@@ -456,7 +479,7 @@ body:has(dialog[open]){overflow:hidden}
           <button id="reset" class="quiet"><i data-icon="reset"></i>重置</button>
         </div>
         <div class="field">
-          <div class="label-row"><span id="strategy-label">参与策略</span><button class="jump" id="watch">我的地址</button><button class="jump" id="jump">策略对比<i data-icon="down-right"></i></button></div>
+          <div class="label-row"><span id="strategy-label">参与策略</span><button class="jump" id="goFarm">排放预测</button><button class="jump" id="watch">我的地址</button><button class="jump" id="jump">策略对比<i data-icon="down-right"></i></button></div>
           <button class="select control" id="market-button" aria-labelledby="strategy-label market-name" aria-haspopup="dialog">
             <span id="market-name" class="asset"></span><i data-icon="chevron"></i>
           </button>
@@ -552,6 +575,26 @@ body:has(dialog[open]){overflow:hidden}
       </div>
     </div>
     <section class="box portfolio" id="portfolio"></section>
+    <section class="box portfolio forecast" id="forecast" aria-labelledby="forecastTitle">
+      <div class="heading"><h2 id="forecastTitle"><i data-icon="chart"></i>TGE 排放预测</h2><button class="jump" id="syncFarm">刷新排放</button></div>
+      <p id="farmStatus"></p>
+      <div class="forecastFields">
+        <label>TGE 日期（UTC 零点）<input type="date" id="tgeDate"></label>
+        <label>Farm 占最终总量 (%)<input id="farmPct" type="number" min="0.0001" max="100" step="any" inputmode="decimal"></label>
+        <label>每周排放依据<select id="farmWindow"><option value="1">最近一期</option><option value="4" selected>最近 4 期平均</option><option value="8">最近 8 期平均</option><option value="custom">自定义周排放</option></select></label>
+        <label id="customLabel" hidden>每周排放 (JANE)<input id="farmCustom" type="number" min="0" step="any" inputmode="decimal"></label>
+        <label>FDV（百万美元）<input id="farmFdv" type="number" min="0" step="any" inputmode="decimal"></label>
+      </div>
+      <div class="forecastOptions"><button class="jump" id="plus90">设为 90 天后</button>
+        <label><input type="checkbox" id="partialWeek"> 按天计入 TGE 当周不足一周的全网排放</label></div>
+      <div id="forecastNumbers" aria-live="polite"></div>
+      <div id="forecastWallet"></div>
+      <details><summary>最近 8 期排放与计算说明</summary><div id="farmHistory"></div>
+      <p>以 <a href="https://etherscan.io/address/0xac6985d4dbcd89ccad71db9bf0309eaf57f064e8#readContract" target="_blank" rel="noopener">分配合约</a> 的 maxClaimable 作为累计分配，含已领和未领。每周三 UTC 零点划分周期，从最近已结算期末开始估算。单期读数取自 epochEmissions。</p>
+      <p>最终总量 = 预计累计排放 ÷ Farm 占比。占比和日期均为假设。<a href="https://www.3jane.xyz/reports/3jane-liquidity-mining-program-is-live" target="_blank" rel="noopener">官方供应量范围</a>为 11.11 亿至 66.67 亿枚。FDV 与上方共用，预测期限和总量独立计算。</p>
+      <p>个人预估按当前持仓和各池单位奖励逐日累计至 TGE 或产品到期，假设届时可全部领取。调整全网排放不直接改变个人单位奖励。未计本期此前未结算奖励、借贷、LP、LCC、定息补贴和变现成本。</p></details>
+      <button class="jump" id="useSupply" disabled>将预测总量应用到上方计算器</button>
+    </section>
     <section class="box compare" id="compare" aria-labelledby="compare-title">
       <div class="heading">
         <h2 id="compare-title"><i data-icon="layers"></i>策略对比</h2>
@@ -1037,6 +1080,7 @@ function showStatus() {
 async function refresh(manual = false) {
   if (busy) return;
   busy = true;
+  const syncingFarm=refreshFarm();
   const read = marketReader();
   const queue = [selected(), ...markets.filter(m => m.id !== state.id)].filter(active);
   queue.forEach(m => {m.waiting=true;});
@@ -1055,12 +1099,13 @@ async function refresh(manual = false) {
     }
   }
   await Promise.all(Array.from({length:4},worker));
+  await syncingFarm;
   busy = false;
   render();
   if (marketDialog) fillPicker();
   if (manual) {
     const failed = markets.filter(m => active(m) && (m.failed || (m.baseStale && m.kind !== 'lcc'))).length;
-    message(failed ? failed + ' 个策略部分或全部使用快照' : '市场数据已刷新');
+    message(farmFailed?'排放未更新，请检查快照日期':failed ? failed + ' 个策略部分或全部使用快照' : '市场数据已刷新');
   }
 }
 
@@ -1345,7 +1390,7 @@ function chooseMarket(id) {
 function listen() {
   bindInputs();
   smallView.addEventListener('change',render);
-  $('refresh').addEventListener('click',() => refresh(true));
+  $('refresh').addEventListener('click',() => {refresh(true);loadWallets()});
   $('reset').addEventListener('click',() => {
     state={...DEFAULTS};
     for (const k of Object.keys(rules)) clearIssue(k);
@@ -1527,6 +1572,7 @@ async function readAccount(address){
     if(!base){
       const claimed=BigInt(raw.at(-2));
       data.claimed=Number(claimed)/1e18;
+      data.root=raw.at(-1).toLowerCase();
       try{
         const proof=await farmRead('farm:getMerkleClaim',{address,merkleRoot:raw.at(-1)});
         const amount=BigInt(proof.amount);
@@ -1548,6 +1594,7 @@ async function loadWallets(){
   balances=rows;updated=Date.now();loading=false;paintWallets();
 }
 function paintWallets(){
+  paintForecast();
   $('syncWallet').disabled=loading||!accounts.length;
   const box=$('combined');
   if(!balances.length){box.textContent=localWarning+(loading?'正在读取链上余额和奖励…':'添加最多两个地址，合并查看 JANE 和持仓预期。');return}
@@ -1581,6 +1628,157 @@ function paintWallets(){
   ${rows.map(x=>`<div class="walletRow"><b>${x.address.slice(0,8)}…${x.address.slice(-6)}</b>　${x.eth?'钱包 '+fmt(x.jane)+' · 累计已领 '+fmt(x.claimed)+' · 可领 '+(x.pending==null?'未知':fmt(x.pending))+' JANE':'以太坊读取失败'}${x.baseRead?'':' · Base 读取失败'}<br>${invalid?'':x.positions.join('<br>')||'未检测到已支持的有效持仓'}</div>`).join('')}
   <p>累计已领仅作核对。预测随上方天数、FDV 和供应量变化，按当前参考价持有，扣除 YT 损耗与底息费。未结算周期、历史成本、交易费、借贷、LP、LCC 和定息补贴均未计入。仅追踪钱包内 USD3、sUSD3、CS 金库、在期 PT / YT。稳定币按 1 美元估算。</p>`;
 }
+const DAY_MS=86400000;
+const WEEK_MS=7*DAY_MS;
+const epochEnd=epoch=>Date.UTC(2025,9,15)+epoch*WEEK_MS;
+const dayISO=time=>new Date(time).toISOString().slice(0,10);
+function projectFarm(data,target,share,weekly,partial,now){
+  const start=epochEnd(data.epoch);
+  if(!Number.isFinite(target)||target<=now||target<start)return {error:'请选择未来的 TGE 日期。'};
+  if(!(share>0&&share<=100))return {error:'Farm 占比须大于 0 且不超过 100%。'};
+  if(!Number.isFinite(weekly)||weekly<0)return {error:'请填写有效的每周排放量。'};
+  const periods=(target-start)/WEEK_MS;
+  const weeks=Math.floor(periods);
+  const extra=weekly*(partial?periods:weeks);
+  const total=data.total+extra;
+  const supply=total*100/share;
+  if(!Number.isSafeInteger(Math.round(total))||!Number.isSafeInteger(Math.round(supply)))return {error:'排放量过大或占比过小，请检查输入。'};
+  return {weeks,tail:Math.round((periods-weeks)*7),extra,total,supply,
+    within:supply>=data.min&&supply<=data.max,days:(target-now)/DAY_MS};
+}
+function forecastAccount(account,lookup,now,target){
+  let added=0,stale=false;
+  for(const [id,amount] of Object.entries(account)){
+    const m=lookup(id);
+    if(!m||typeof amount!=='number'||amount<=0||m.kind==='pt')continue;
+    const days=Math.min(daysLeft(m,now),(target-now)/DAY_MS);
+    if(days<=0)continue;
+    // Wallet YT balance already represents notional, not a purchase budget.
+    added+=amount*(m.direct+m.extra)*days/7;
+    if(!m.checked||m.failed||now-m.checked>360000)stale=true;
+  }
+  const held=account.jane+account.pending;
+  return {held,added,total:held+added,stale};
+}
+const farmDefaults={epoch:62,total:205472097.89278507,min:SUPPLY_MIN,max:SUPPLY_MAX,
+  history:[7409169.524347374,7631703.821837934,8529102.570893055,8818063.720897112,7611018.863388592,7440404.220722474,7357588.323257408,6328697.1901372215]};
+let farmData=farmDefaults,farmBusy=false,farmFailed=false,forecastSupply=null;
+const farmKey='3j.forecast.v1';
+const savedFields=['tgeDate','farmPct','farmWindow','farmCustom'];
+function setupForecast(){
+  let saved={};
+  try{saved=JSON.parse(localStorage.getItem(farmKey))||{}}catch{}
+  const defaults={tgeDate:dayISO(Date.now()+90*DAY_MS),farmPct:'10',farmWindow:'4',farmCustom:'6500000'};
+  for(const key of savedFields)$(key).value=saved[key]??defaults[key];
+  if(!$('farmWindow').value)$('farmWindow').value='4';
+  $('partialWeek').checked=saved.partialWeek===true;
+  if(Number.isFinite(saved.fdv)&&saved.fdv>=0&&saved.fdv<=rules.fdv[1])state.fdv=saved.fdv;
+  function save(){
+    const values=Object.fromEntries(savedFields.map(key=>[key,$(key).value]));
+    try{localStorage.setItem(farmKey,JSON.stringify({...values,partialWeek:$('partialWeek').checked,fdv:state.fdv}))}catch{}
+  }
+  for(const id of [...savedFields,'partialWeek'])$(id).oninput=()=>{paintForecast();save()};
+  $('plus90').onclick=()=>{$('tgeDate').value=dayISO(Date.now()+90*DAY_MS);paintForecast();save()};
+  $('farmFdv').oninput=()=>{
+    const n=$('farmFdv').valueAsNumber;
+    if(Number.isFinite(n)&&n>=0&&n<=rules.fdv[1]){
+      state.fdv=n;clearIssue('fdv');save();
+    }else issues.set('fdv',rules.fdv[2]);
+    render();
+  };
+  $('farmFdv').onblur=()=>{if(issues.has('fdv')){clearIssue('fdv');render()}};
+  for(const id of ['fdv','fdv-range','scenarios','reset'])$(id).addEventListener(['scenarios','reset'].includes(id)?'click':'input',()=>queueMicrotask(save));
+  $('syncFarm').onclick=()=>{refresh();loadWallets()};
+  $('goFarm').onclick=()=>scrollToSection('forecast');
+  $('useSupply').onclick=()=>{
+    paintForecast();
+    if(!forecastSupply)return;
+    state.supply=forecastSupply/1e9;clearIssue('supply');render();
+    scrollToSection('settings');message('已应用本次预测总量，持有天数不变');
+  };
+}
+async function refreshFarm(){
+  if(farmBusy)return;
+  farmBusy=true;paintForecast();
+  try{
+    const [metadata,bounds]=await Promise.all([
+      farmRead('farm:getLatestMerkleRootMetadata',{},'query'),
+      farmRead('farm:getTTSBounds',{},'query')
+    ]);
+    const epoch=metadata.epoch;
+    if(!Number.isInteger(epoch)||epoch<farmData.epoch||epochEnd(epoch)>Date.now()||
+       !(Number.isSafeInteger(bounds.min)&&Number.isSafeInteger(bounds.max)&&bounds.min>0&&bounds.max>=bounds.min))throw Error();
+    const d=contracts.distributor;
+    const [max,root,...raw]=await batch(false,[[d,'0xf03f80c3'],[d,'0x2eb4a7ab'],
+      ...Array.from({length:8},(_,i)=>[d,'0xb9ecf623'+word(epoch-7+i)])]);
+    const total=Number(BigInt(max))/1e18;
+    const history=raw.map(v=>Number(BigInt(v))/1e18);
+    if(metadata.merkleRoot.toLowerCase()!==root.toLowerCase()||
+       BigInt(metadata.epochEmissions)!==BigInt(raw.at(-1))||
+       total<history.reduce((a,b)=>a+b,0)||!total)throw Error();
+    farmData={epoch,total,history,min:bounds.min,max:bounds.max,at:Date.now(),root};
+    farmFailed=false;
+  }catch{farmFailed=true}
+  finally{farmBusy=false;paintForecast()}
+}
+function paintForecast(){
+  const now=Date.now(),d=farmData;
+  const age=now-epochEnd(d.epoch);
+  $('tgeDate').min=dayISO(now+DAY_MS);
+  if(document.activeElement!==$('farmFdv'))$('farmFdv').value=state.fdv;
+  const custom=$('farmWindow').value==='custom';
+  $('customLabel').hidden=!custom;
+  const recent=d.history.slice(-Number($('farmWindow').value));
+  const weekly=custom?$('farmCustom').valueAsNumber:recent.reduce((a,b)=>a+b,0)/recent.length;
+  const target=$('tgeDate').valueAsNumber,share=$('farmPct').valueAsNumber;
+  const partial=$('partialWeek').checked;
+  const model=projectFarm(d,target,share,weekly,partial,now);
+  const status=d.at?(farmFailed?'刷新失败，沿用上次数据 · ':'链上读取 ')+new Date(d.at).toLocaleString('zh-CN'):'内置快照 2026-12-28';
+  const warn=farmFailed||!d.at||age>8*DAY_MS||now-d.at>360000;
+  $('farmStatus').classList.toggle('warning',warn);
+  $('syncFarm').disabled=farmBusy;
+  set('farmStatus',(farmBusy?'同步中 · ':farmFailed&&!d.at?'刷新失败 · ':'')+status+' · 最近结算周期截至 '+dayISO(epochEnd(d.epoch))+' UTC'+(age>8*DAY_MS?' · 结算数据可能滞后':'')+' · 每 5 分钟刷新');
+  $('farmHistory').innerHTML=d.history.map((n,i)=>`<div><span>${dayISO(epochEnd(d.epoch-7+i))}</span><i style="width:${n*100/Math.max(1,...d.history)}%"></i><b>${fmt(n,0)}</b></div>`).join('');
+  const box=$('forecastNumbers'),wallet=$('forecastWallet');
+  wallet.innerHTML='';
+  const invalidFdv=issues.has('fdv');
+  forecastSupply=model.within&&model.supply>=SUPPLY_MIN&&model.supply<=SUPPLY_MAX?model.supply:null;
+  $('useSupply').disabled=!forecastSupply;
+  if(model.error){
+    box.innerHTML=`<p>已累计排放 ${fmt(d.total,0)} JANE</p><p class="warning">${model.error}</p>`;
+    return;
+  }
+  const price=state.fdv*1e6/model.supply;
+  const card=(a,b,c)=>`<div>${a}<b>${b}</b>${c}</div>`;
+  const period=model.weeks+' 期'+(partial&&model.tail?' + '+model.tail+' 天':'');
+  box.innerHTML=`<div class="walletGrid">
+    ${card('已累计排放',fmt(d.total,0),'上期 '+fmt(d.history.at(-1),0)+' 枚')}
+    ${card('TGE 预计累计',fmt(model.total,0),'新增 '+fmt(model.extra,0)+' 枚')}
+    ${card('推算最终总量',fmt(model.supply/1e8,2)+' 亿',fmt(model.supply,0)+' 枚')}
+    ${card('预计 JANE 单价',invalidFdv||!model.within?'—':unitPrice(price),'Farm 占比 '+share+'%')}</div>
+    <p>每周 ${fmt(weekly,0)} 枚 × ${period} · 距 TGE 约 ${fmt(model.days,1)} 天${!partial&&model.tail?' · 未计末尾 '+model.tail+' 天':''}</p>`;
+  if(!model.within){
+    const low=Math.ceil(model.total/d.max*10000)/100,high=Math.min(100,Math.floor(model.total/d.min*10000)/100);
+    box.innerHTML+='<p class="warning">推算总量超出官方范围。'+(low>high?'请缩短期限或降低周排放。':'请将 Farm 占比设在 '+fmt(low)+'% 至 '+fmt(high)+'% 之间。')+'</p>';
+    return;
+  }
+  if(invalidFdv){set('forecastWallet','请检查 FDV 输入。');return}
+  if(!accounts.length){wallet.innerHTML='<button class="jump" id="addForForecast">添加地址，估算个人空投</button>';$('addForForecast').onclick=()=>{$('editAccounts').open=true;scrollToSection('portfolio')};return}
+  if(loading||!balances.length){set('forecastWallet','正在同步钱包…');return}
+  if(balances.some(x=>!x.eth||!x.baseRead||x.pending==null||d.root&&x.root!==d.root)){
+    set('forecastWallet','钱包数据缺失或结算期不同，暂停合并估值。请刷新排放重试。');return;
+  }
+  const rows=balances.map(x=>({...forecastAccount(x,byId,now,target),address:x.address}));
+  const sum=k=>rows.reduce((a,x)=>a+x[k],0);
+  const total=sum('total');
+  wallet.innerHTML=`<p>${rows.length} 个地址 · TGE 预计空投价值${rows.some(x=>x.stale)||warn?' · 含快照或滞后数据':''}</p>
+    <strong>${money(total*price)}</strong>
+    <p>持有及可领 ${fmt(sum('held'))} + 从现在预计新增 ${fmt(sum('added'))} = <b>${fmt(total)} JANE</b> · 约占最终总量 ${fmt(total/model.supply*100,6)}%</p>
+    ${rows.map(x=>`<div class="walletRow"><b>${x.address.slice(0,8)}…${x.address.slice(-6)}</b><span>${fmt(x.held)} + ${fmt(x.added)} JANE</span><b>${money(x.total*price)}</b></div>`).join('')}
+    <p>按已支持的持仓推算至 TGE，含现有 JANE。未扣成本，未计本期此前未结算的奖励。</p>`;
+}
+
+setupForecast();
 syncInputs();
 const imported=normalize(new URLSearchParams(location.hash.slice(1)).getAll('wallet'));
 if(valid(imported)){

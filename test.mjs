@@ -22,3 +22,29 @@ for(const {id} of markets){
   if(r.days)near(r.annual,r.rewardApr+r.cashApr);
 }
 console.log('Passed',markets.length,'markets');
+
+const forecastCode=source.slice(source.indexOf('const DAY_MS='),source.indexOf('let farmData='));
+const {projectFarm,forecastAccount,farmDefaults,epochEnd}=Function(source.split('const paths =')[0]+forecastCode+
+  'return {projectFarm,forecastAccount,farmDefaults,epochEnd}')();
+const date=Date.parse('2027-03-28T00:00:00Z');
+const weekly=farmDefaults.history.slice(-4).reduce((sum,n)=>sum+n,0)/4;
+const forecast=(pct=10,rate=weekly,tail=false,target=date)=>projectFarm(farmDefaults,target,pct,rate,tail,now);
+assert.equal(epochEnd(62),Date.parse('2026-12-23T00:00:00Z'));
+assert.equal(forecast().weeks,13);
+assert.equal(forecast().tail,4);
+near(forecast().total,298869650.834679);
+near(forecast().supply,forecast().total*10);
+near(forecast(10,6500000,true).extra,6500000*95/7);
+near(forecast(10,0).total,farmDefaults.total);
+assert.equal(forecast(1).within,false);
+assert.equal(forecast(50).within,false);
+assert.ok(forecast(0).error);
+assert.ok(forecast(10,weekly,false,now).error);
+assert.ok(forecast(10,NaN).error);
+const yt='yt-USD3-2027-03-25';
+const lookup=id=>markets.find(m=>m.id===id);
+const account=forecastAccount({jane:10,pending:2,claimed:8,[yt]:7000},lookup,now,date);
+near(account.held,12);
+near(account.added,7000*lookup(yt).direct*(Date.parse(lookup(yt).expiry)-now)/86400000/7);
+near(account.total,account.added+12);
+console.log('TGE date, share, emission and wallet checks passed');
