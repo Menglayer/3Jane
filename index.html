@@ -414,6 +414,24 @@ body:has(dialog[open]){overflow:hidden}
   .hero-metrics dd{font-size:14px}
 }
 
+.split,#quoteBox,.portfolio p,.portfolio summary,.walletRow{font-size:12px;line-height:1.7;color:#54647c}
+.split{display:flex;flex-wrap:wrap;gap:5px 16px;margin:0 0 16px}
+#sensitivity,#quoteBox{margin-top:14px}
+.split b,.portfolio b{color:#142743;font-variant-numeric:tabular-nums}
+.portfolio{padding:clamp(16px,2vw,28px);scroll-margin-top:16px}
+.portfolio summary{cursor:pointer;color:#2458da;font-weight:600;margin:8px 0}
+.portfolio form,.walletGrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0}
+.portfolio input{width:100%;font:13px monospace;padding:10px;border:1px solid #ccd7e8;border-radius:9px}
+.portfolio form button{background:#204ff0;color:white;border-radius:9px;font-size:13px;padding:10px}
+.portfolio form button[type=button]{background:#edf3ff;color:#2047ac}
+.walletGrid{grid-template-columns:repeat(4,minmax(0,1fr))}
+.walletGrid div{padding:14px;background:#f4f7ff;border-radius:12px;font-size:12px;color:#556980;overflow-wrap:anywhere}
+.walletGrid b{display:block;font-size:clamp(15px,1.6vw,22px);margin:6px 0}
+.walletRow{border-top:1px solid var(--line);padding:10px 0;overflow-wrap:anywhere}
+.portfolio p{margin:6px 0}
+#quoteBox button{color:#2458da}
+#strategies td small{display:block;white-space:nowrap}
+@media(max-width:740px){.walletGrid{grid-template-columns:repeat(2,minmax(0,1fr))}.portfolio input{grid-column:1/-1}.walletGrid div{padding:10px}.portfolio .heading{flex-wrap:wrap;gap:6px}}
 </style>
 </head>
 <body>
@@ -438,7 +456,7 @@ body:has(dialog[open]){overflow:hidden}
           <button id="reset" class="quiet"><i data-icon="reset"></i>重置</button>
         </div>
         <div class="field">
-          <div class="label-row"><span id="strategy-label">参与策略</span><button class="jump" id="jump">策略对比<i data-icon="down-right"></i></button></div>
+          <div class="label-row"><span id="strategy-label">参与策略</span><button class="jump" id="watch">我的地址</button><button class="jump" id="jump">策略对比<i data-icon="down-right"></i></button></div>
           <button class="select control" id="market-button" aria-labelledby="strategy-label market-name" aria-haspopup="dialog">
             <span id="market-name" class="asset"></span><i data-icon="chevron"></i>
           </button>
@@ -514,23 +532,26 @@ body:has(dialog[open]){overflow:hidden}
             <h2><i data-icon="chart"></i>收益分析</h2>
             <div class="tabs" id="views"><button data-view="chart" aria-pressed="true">累计收益</button><button data-view="scenarios" aria-pressed="false">估值情景</button></div>
           </div>
+          <div id="quoteBox" hidden><button class="quiet" id="quoteBtn">获取 Pendle 买入报价</button> <span id="quoteText"></span></div>
           <div id="chart-view">
             <dl class="metrics">
               <div><dt>预估净收益<button class="info" data-info="profit" aria-label="了解净收益"><i data-icon="info"></i></button></dt><dd id="profit">—</dd></div>
               <div><dt>基础收益</dt><dd id="base">—</dd></div>
               <div><dt>综合年化 APR<button class="info" data-info="apr" aria-label="了解综合年化"><i data-icon="info"></i></button></dt><dd id="apr">—</dd></div>
             </dl>
-            <div class="chart" id="plot" role="group" aria-label="持有天数与累计收益，可逐列查看数据"></div>
+            <div id="split" class="split"></div>
+            <div class="chart" id="plot"  role="group" aria-label="持有天数与累计收益，可逐列查看数据"></div>
             <div class="legend" id="legend"></div>
           </div>
           <div id="scenario-view" hidden>
-            <div id="scenarios"></div>
+            <div id="scenarios"></div><div id="sensitivity" class="split"></div>
             <p>选择一行应用对应 FDV。区间按官方供应量上下限估算。</p>
           </div>
         </section>
         <div class="notes" id="notes" hidden></div>
       </div>
     </div>
+    <section class="box portfolio" id="portfolio"></section>
     <section class="box compare" id="compare" aria-labelledby="compare-title">
       <div class="heading">
         <h2 id="compare-title"><i data-icon="layers"></i>策略对比</h2>
@@ -539,7 +560,7 @@ body:has(dialog[open]){overflow:hidden}
       <div class="scrollable">
         <table>
           <thead><tr>
-            <th>策略 / 协议</th><th><button data-sort="tvl">计奖规模<i data-icon="sort"></i></button></th>
+            <th>策略 / 协议</th><th><button data-sort="tvl">规模<i data-icon="sort"></i></button></th>
             <th><button data-sort="apy">基础年化<i data-icon="sort"></i></button></th>
             <th><button data-sort="earned">预估 JANE<i data-icon="sort"></i></button></th>
             <th><button data-sort="net">净收益<i data-icon="sort"></i></button></th>
@@ -585,11 +606,15 @@ function estimate(market, state, now = Date.now(), horizon = state.days) {
   const isYT = market.kind === 'yt';
   const apy = state.apy ?? market.apy;
   const discount = state.discount ?? market.discount;
-  const notional = isYT ? amount / discount : market.kind === 'lcc' ? amount / 0.075 : amount;
+  const quote = isYT && state.discount==null && state.useQuote!==false && market.quote?.amount===amount && Date.now()-market.quote.at<60000 ? market.quote : null;
+  const notional = isYT ? (quote?.out ?? amount / discount) : market.kind === 'lcc' ? amount / 0.075 : amount;
   const interestPrincipal = isYT ? notional : amount;
-  const base = interestPrincipal * (state.interest === 'simple'
+  const simple = state.apy==null ? market.simpleApr??0 : 0;
+  const gross = interestPrincipal * (state.interest === 'simple'
     ? apy * days / 365
-    : Math.expm1(Math.log1p(apy) * days / 365));
+    : Math.expm1(Math.log1p(apy-simple) * days / 365)+simple*days/365);
+  const ytFee=isYT ? gross*.05 : 0;
+  const base=gross-ytFee;
 
   // YT decays to zero. For an earlier sale, assume unchanged implied yield
   // and recompute the discount over the remaining fraction of the term.
@@ -597,21 +622,26 @@ function estimate(market, state, now = Date.now(), horizon = state.days) {
   if (isYT && days > 0) {
     const left = 1 - days / remaining;
     const resale = left > 0 ? -Math.expm1(Math.log1p(-discount) * left) : 0;
-    loss = Math.max(0, amount - notional * resale);
+    loss = amount - notional * resale;
   }
   const overridden = state.weekly != null;
   const direct = overridden ? state.weekly * amount / 1000 : market.direct * notional;
   const extra = overridden ? 0 : market.extra * notional;
   const weekly = remaining > 0 ? direct + extra : 0;
-  const earned = weekly * days / 7;
-  const tokens = held + earned;
+  const normal = weekly * days / 7;
   const price = priceOf(fdv, supply);
+  const gap=market.target ? Math.max(0,amount*Math.expm1(Math.log1p(market.target)*days/365)-base) : 0;
+  const earned=market.target ? (price>0?gap/price:0) : normal;
+  const tokens = held + earned;
   const value = tokens * price;
   const addedValue = earned * price;
   const net = base - loss + addedValue - fees;
   const annual = amount && days ? net / amount * 365 / days : null;
   return {
-    price, tokens, earned, value, addedValue, weekly, daily: weekly / 7, days,
+    price, tokens, earned, normal, gap, quote, ytFee, value, addedValue,
+    weekly:market.target&&days?earned*7/days:weekly, daily:market.target&&days?earned/days:weekly/7,
+    cash:base-loss-fees, cashApr:amount&&days?(base-loss-fees)/amount*365/days:null,
+    rewardApr:amount&&days?addedValue/amount*365/days:null, days,
     remaining, notional, direct, extra, base, loss, net, annual, apy,
     balance: amount + net,
     breakeven: earned > 0 ? Math.max(0, (loss + fees - base) / earned) : null,
@@ -633,10 +663,10 @@ function scenarios(state, result) {
   return fdvs.map(fdv => {
     const price = priceOf(fdv, state.supply);
     return {
-      fdv, price, value: result.tokens * price,
+      fdv, price, value: selected().target ? state.held*price+(price?result.gap:0) : result.tokens * price,
       net: result.base - result.loss + result.earned * price - state.fees,
-      min: result.tokens * fdv * 1e6 / SUPPLY_MAX,
-      max: result.tokens * fdv * 1e6 / SUPPLY_MIN,
+      min: selected().target ? state.held*fdv*1e6/SUPPLY_MAX+(fdv?result.gap:0) : result.tokens * fdv * 1e6 / SUPPLY_MAX,
+      max: selected().target ? state.held*fdv*1e6/SUPPLY_MIN+(fdv?result.gap:0) : result.tokens * fdv * 1e6 / SUPPLY_MIN,
     };
   });
 }
@@ -652,7 +682,7 @@ function parseAmount(raw, min = 0, max = 1e12, integer = false) {
 
 
 
-const SNAPSHOT = '2026-12-13T20:44:00+08:00';
+const SNAPSHOT = '2026-12-28T10:57:00+08:00';
 const FARM_URL = 'https://opulent-crocodile-74.convex.cloud/api/';
 const CURVE_POOL = '0x7ba89bc658c07569cfa6d7947adaa80181a24568';
 const LLAMA = '0x539187dfb83ff82e3ba828f8abeac0a1f620e35d';
@@ -677,12 +707,14 @@ function pool(id, name, protocol, key, apy, tvl, emissions, kind = 'deposit') {
 // Public Farm and Pendle observations. Rows contain [reward TVL, direct
 // emissions, direct APR, total APR] for YT and LP in that order.
 const maturities = [
+  ['USD3','2027-03-25','0x1bbee9f2e99e2289c4a5e33c2e021e3b0f46068b',
+    .10273114,.06838159,.0894158,.02300675,[305895,5882.6,.0375,.0375],[215937,0,0,0]],
   ['USD3', '2027-07-15', '0x386c162c69e984876c877cf6b75fc2ec507b247e',
-    .11501746, .06758855, .10602546, .06168787,
-    [2964854, 250769.23, .16493223, .23993223], [812543, 50153.85, .05966334, .09684050]],
+    .08921274,.06841384,.08208942,.04549526,
+    [8569938,250769.23,.05705992,.13205992],[2680943,134459.59,.07010197,.12386115]],
   ['sUSD3', '2027-07-15', '0x762c652960afda4097b70f6084a0391bc516c84f',
-    .16814968, .15641596, .23657468, .08688910,
-    [67041, 30000, .117315, .19523921], [12166, 30080.77, .117315, .17265490]],
+    .15683531,.15802652,.16324419,.07631324,
+    [958218,57493.08,.117,.19523952],[477924,47921.03,.14946028,.20926695]],
   ['USD3', '2026-12-17', '0x4a5067c3ff1abb7449244025b0e37feaf77d8e3e',
     .15371839, .06759558, .13087959, .00135824,
     [67838973, 1043676.51, .03, .105], [1311506, 65777.05, .02450620, .04329930]],
@@ -692,6 +724,7 @@ const maturities = [
 ];
 
 function pendlePools([token, date, address, pt, yt, lp, discount, ytRow, lpRow]) {
+  const baseChain = date === '2027-03-25';
   const baseKey = token === 'USD3' ? 'PENDLE_' : 'PENDLE_SUSD3_';
   return ['yt','lp','pt'].map(kind => {
     const [tvl, emissions, minApr, combinedMinApr] = kind === 'pt' ? [] : kind === 'yt' ? ytRow : lpRow;
@@ -700,7 +733,7 @@ function pendlePools([token, date, address, pt, yt, lp, discount, ytRow, lpRow])
     return {
       id: [kind, token, date].join('-'), kind, token, address,
       protocol: 'Pendle', name: (kind === 'lp' ? 'PLP' : kind.toUpperCase()) + '-' + token,
-      expiry: date + 'T00:00:00Z', key: kind === 'pt' ? null : baseKey + kind.toUpperCase(),
+      expiry: date + 'T00:00:00Z', chain:baseChain?8453:1, key: baseChain ? (kind==='yt'?'PENDLE_YT_BASE':null) : kind === 'pt' ? null : baseKey + kind.toUpperCase(),
       apy: {pt, yt, lp}[kind], discount, ...rewards,
     };
   });
@@ -708,11 +741,14 @@ function pendlePools([token, date, address, pt, yt, lp, discount, ytRow, lpRow])
 
 function initialMarkets() {
   return [
-    pool('usd3', 'USD3', '3Jane', 'USD3', .06642221, 92121732.1074, 3543143.54259),
-    pool('susd3', 'sUSD3', '3Jane', 'SUSD3', .14627161, 7500073.7396, 300923.07692),
-    pool('morpho', 'CS-USDC-3JANECO', 'Morpho', 'MORPHO_3JANE_ECOSYSTEM_VAULT', .05065402, 52372934.75, 1309323.3686),
-    pool('curve', 'USD3 / frxUSD', 'Curve', 'CURVE_USD3_FRXUSD_LP', .14602563, 1322444.92, 40076.92308),
-    pool('llama', 'frxUSD LlamaLend', 'Curve', 'LLAMALEND_FRXUSD_SUPPLY', .2306, 464785.117, 11619.6279),
+    pool('usd3', 'USD3', '3Jane', 'USD3', .0676403158, 94070441.47, 3618093.90),
+    pool('base','USD3 · Base','3Jane','USD3_BASE',.06764,697393,26823),
+    {...pool('fixed','USD3 · 固定目标','3Jane','USD3',.06764,94070441,3618094),expiry:'2027-02-15T00:00:00Z',target:.15},
+    {...pool('collateral','USD3 · 抵押目标','3Jane','USD3',.06764,94070441,3618094),expiry:'2027-02-15T00:00:00Z',target:.11},
+    pool('susd3', 'sUSD3', '3Jane', 'SUSD3', .1496231, 7500046.25, 300923.07692),
+    {...pool('morpho','CS-USDC-3JANECO','Morpho','MORPHO_3JANE_ECOSYSTEM_VAULT',.077392,51057324,1276433.1),tvl:10163313,groupTvl:51057324},
+    {...pool('curve','USD3 / frxUSD','Curve','CURVE_USD3_FRXUSD_LP',.1266,1590985,40076.92),simpleApr:.1266},
+    {...pool('llama','frxUSD LlamaLend','Curve','LLAMALEND_FRXUSD_SUPPLY',.16308946,640662,16016.55),simpleApr:.1364},
     { id: 'lcc', name: 'LCC-waEthUSDC', protocol: '3Jane', kind: 'lcc', apy: .5001,
       direct: 1/104, extra: 0, emissions: null, tvl: null, baseStale:true },
     ...maturities.flatMap(pendlePools),
@@ -736,13 +772,18 @@ async function farmRead(path, args = {}, kind = 'action') {
 
 async function baseReturn(market) {
   switch (market.id) {
-    case 'usd3': return farmRead('onchain:getUsd3Apy');
+    case 'fixed': case 'collateral': case 'base': case 'usd3': return farmRead('onchain:getUsd3Apy');
     case 'susd3': return farmRead('onchain:getSusd3Apy');
     case 'morpho': {
-      const result = await readJSON('https://api.morpho.org/graphql', {
-        query: '{vaultV2ByAddress(chainId:1,address:"' + VAULT + '"){avgNetApyExcludingRewards}}',
-      });
-      return result.data.vaultV2ByAddress.avgNetApyExcludingRewards;
+      const url='https://api.morpho.org/';
+      const path='/vaults-v2/1:'+VAULT;
+      const [vault,history]=await Promise.all([
+        readJSON(url+'v1'+path+'/state'),
+        readJSON(url+'v0'+path+'/apy/history?lookback=thirty_days')
+      ]);
+      const point=history.data.sort((a,b)=>b.timestamp-a.timestamp)[0];
+      if(!(Number(vault.data.total_assets)>0 && point.timestamp*1000>Date.now()-172800000)) throw Error();
+      return {apy:point.apy, vaultTvl:Number(vault.data.total_assets)/1e6, sourceTime:point.timestamp*1000};
     }
     case 'curve': {
       const end = Math.floor(Date.now()/1000);
@@ -753,14 +794,14 @@ async function baseReturn(market) {
       const latest = history.data.sort((a,b) => b.timestamp-a.timestamp)[0];
       const item = pools.data.poolData.find(row => row.address.toLowerCase() === CURVE_POOL);
       const rate = latest.base_weekly_apr, reward = item.gaugeCrvApy[0];
-      return rate == null || reward == null ? null : Number(rate) + Number(reward)/100;
+      return rate == null || reward == null ? null : {apy:Number(rate)+Number(reward)/100,simpleApr:Number(rate)+Number(reward)/100,sourceTime:latest.timestamp*1000};
     }
     case 'llama': {
       const result = await readJSON('https://prices.curve.finance/v1/lending/markets/ethereum/' + LLAMA +
         '/snapshots?agg=day&fetch_on_chain=true&limit=1');
       const row = result.data[0];
       if (row.lend_apy == null || row.lend_apr_crv_0_boost == null) return null;
-      return (Number(row.lend_apy) + Number(row.lend_apr_crv_0_boost))/100;
+      return {apy:(Number(row.lend_apy)+Number(row.lend_apr_crv_0_boost))/100,simpleApr:Number(row.lend_apr_crv_0_boost)/100};
     }
     default: throw new Error('未知市场');
   }
@@ -779,23 +820,29 @@ function marketReader() {
     }
     if (daysLeft(market, Date.now()) === 0) return {};
     if (address && !pendle.has(address)) {
-      pendle.set(address, readJSON('https://api-v2.pendle.finance/core/v2/1/markets/' + address + '/data'));
+      pendle.set(address, readJSON('https://api-v2.pendle.finance/core/v2/' + market.chain + '/markets/' + address + '/data'));
     }
     // For cash deposits a stale base APY does not affect the token count.
     // For YT we must have a current discount before updating the notional.
     const [data, rewards] = await Promise.all([
       address ? pendle.get(address) : baseReturn(market).catch(() => null),
-      key ? farmRead('farm:getEmissions', {opportunityKey:key, ...(address && {marketId:address})}).then(rewardRates) : {},
+      key ? farmRead('farm:getEmissions', {opportunityKey:key, ...(address && market.chain===1 && {marketId:address})}).then(rewardRates) : {},
     ]);
-    const apy = address ? data[{yt:'underlyingApy', pt:'impliedApy', lp:'aggregatedApy'}[kind]] : data;
+    const apy = address ? data[{yt:'underlyingApy', pt:'impliedApy', lp:'aggregatedApy'}[kind]] : data?.apy ?? data;
+    const meta=address ? {sourceTime:Date.parse(data.timestamp),assetPrice:data.assetPriceUsd,lpPrice:data.liquidity.usd/data.totalLp} : typeof data==='object' && data ? data : {};
+    if (meta.sourceTime && Date.now()-meta.sourceTime>(address?7200000:172800000)) throw Error();
+    if(market.id==='morpho'){
+      rewards.groupTvl=rewards.tvl;
+      rewards.tvl=meta.vaultTvl??null;
+    }
     if (!Number.isFinite(apy) || apy < 0 || apy > 100) {
       if (!address) return {...rewards, checked:Date.now(), baseStale:true};
       throw new Error('无效基础收益率');
     }
-    if (kind === 'yt' && !(Number.isFinite(data.ptDiscount) && data.ptDiscount > 0 && data.ptDiscount < 1)) {
+    if (['yt','pt'].includes(kind) && !(Number.isFinite(data.ptDiscount) && data.ptDiscount > 0 && data.ptDiscount < 1)) {
       throw new Error('无效 YT 折价');
     }
-    return {apy, ...rewards, ...(kind === 'yt' && {discount: data.ptDiscount}), checked: Date.now(), baseStale:false};
+    return {apy, ...meta, ...rewards, ...(['yt','pt'].includes(kind) && {discount: data.ptDiscount}), checked: Date.now(), baseStale:false};
   };
 }
 
@@ -828,7 +875,7 @@ function decorate() {
 
 function asset(market, detailed = false) {
   let logo;
-  if (market.id === 'usd3' || market.id === 'susd3') {
+  if (market.target || market.id==='base' || market.id === 'usd3' || market.id === 'susd3') {
     const staked = market.id === 'susd3';
     logo = `<span class="icon ${staked ? 'staked' : ''}"><img alt="" src="${staked ? 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzciIGhlaWdodD0iMzgiIHZpZXdCb3g9IjAgMCAzNyAzOCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgZmlsdGVyPSJ1cmwoI2ZpbHRlcjBfZF8yNTkyN183NjY2KSI+CjxtYXNrIGlkPSJtYXNrMF8yNTkyN183NjY2IiBzdHlsZT0ibWFzay10eXBlOmx1bWluYW5jZSIgbWFza1VuaXRzPSJ1c2VyU3BhY2VPblVzZSIgeD0iMiIgeT0iMyIgd2lkdGg9IjMzIiBoZWlnaHQ9IjMzIj4KPHBhdGggZD0iTTM0LjQ2OTcgMy4zODYyM0gyLjQ2OTczVjM1LjM4NjJIMzQuNDY5N1YzLjM4NjIzWiIgZmlsbD0id2hpdGUiLz4KPC9tYXNrPgo8ZyBtYXNrPSJ1cmwoI21hc2swXzI1OTI3Xzc2NjYpIj4KPHBhdGggZD0iTTE4LjQ3MzIgMy4zODYyM0MyMi40NDU4IDMuMzg2MzkgMjYuMjc2MyA0Ljg2NDEzIDI5LjIxOTcgNy41MzIwN0MzMi4xNjMxIDEwLjIgMzQuMDA5IDEzLjg2NzMgMzQuMzk4MyAxNy44MjA4QzM0Ljc4NzYgMjEuNzc0MyAzMy42OTI0IDI1LjczMTMgMzEuMzI1OSAyOC45MjIxQzI4Ljk1OTQgMzIuMTEyOCAyNS40OTA2IDM0LjMwOTMgMjEuNTk0NCAzNS4wODQzQzE3LjY5ODEgMzUuODU5MyAxMy42NTI4IDM1LjE1NzQgMTAuMjQ1NCAzMy4xMTVDNi44MzgwMyAzMS4wNzI3IDQuMzEyMDUgMjcuODM2IDMuMTU4ODQgMjQuMDM0NUMyLjAwNTYzIDIwLjIzMjkgMi4zMDc2MyAxNi4xMzgzIDQuMDA2MDkgMTIuNTQ3MkM1LjcwNDU1IDguOTU1OTMgOC42NzgwMyA2LjEyNDgzIDEyLjM0ODIgNC42MDQ1QzE0LjI5IDMuODAwMTEgMTYuMzcxMyAzLjM4NjE1IDE4LjQ3MzIgMy4zODYyM1oiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0yNS43MjUzIDMwLjAxOTRWMjcuNTE1NkgyNS4xNjUyVjI5LjQ1OTJIMTEuMzI0NVYyNy41MTU2SDEwLjc2NDRWMzAuMDE5NEgyNS43MjUzWiIgZmlsbD0iIzAwMjlGRiIgc3Ryb2tlPSIjMDAyOUZGIiBzdHJva2Utd2lkdGg9IjAuMjgwMDYzIiBzdHJva2UtbWl0ZXJsaW1pdD0iMTAiLz4KPHBhdGggZD0iTTI2LjA5ODEgOC40MTc0OFYxMC45MjEySDI1LjUzNzlWOC45Nzc2MUgxMS43MDg0VjEwLjkyMTJIMTEuMTQ4M1Y4LjQxNzQ4SDI2LjA5ODFaIiBmaWxsPSIjMDAyOUZGIiBzdHJva2U9IiMwMDI5RkYiIHN0cm9rZS13aWR0aD0iMC4yODAwNjMiIHN0cm9rZS1taXRlcmxpbWl0PSIxMCIvPgo8cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTE4LjAwOTggMjUuOTU2MUgxNS40ODM2VjI0Ljc3NDJIMTQuMjIwNlYyMy41ODRIMTIuOTUxOVYyMi43MTg2SDE1LjEzOTJWMjMuOTAwNEgxNi40MDUxVjI1LjA5MDdIMjAuNTMzMlYyMy45MDA0SDIxLjc5MDdWMjEuMjA5SDE5LjI2NzNWMjAuMDIxNkgxNi43NDM5VjE4Ljg0MjVIMTQuMjIwNlYxNy42NDY2SDEyLjk1MTlWMTUuNTk2NkgxNC4yMjA2VjE0LjQwOTFIMTUuNDgzNlYxMy4yMjE3SDE3LjkzOThWMTEuMjYxMkgxOC45ODQ0VjEzLjIyMTdIMjEuNDUxOFYxNC40MDkxSDIyLjcxMjFWMTUuNTk2NkgyMy45NzUyVjE2LjQ2NDhIMjEuNzkwN1YxNS4yNzczSDIwLjUzMzJWMTQuMDg5OEgxNi40MDUxVjE1LjI3NzNIMTUuMTM5MlYxNy45NzQzSDE3LjY2NTNWMTkuMTU2MkgyMC4xODg3VjIwLjM0MzZIMjIuNzEyMVYyMS41MzExSDIzLjk3NTJWMjMuNTg0SDIyLjcxMjFWMjQuNzc0MkgyMS40NTE4VjI1Ljk1NjFIMTguOTI4NCIgZmlsbD0iIzAwMjlGRiIvPgo8cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTE1LjQ4NzUgMjcuOTE3OUgxNy45NDA5VjI1Ljk1NzVIMTguOTg4M1YyNy45MTc5SDIxLjQ1NTciIGZpbGw9IiMwMDI5RkYiLz4KPHBhdGggZD0iTTE3LjY3NzMgMTcuNjgwN0gxNS4wMDU1VjE4LjAyMjRIMTcuNjc3M1YxNy42ODA3WiIgZmlsbD0iIzAwMjlGRiIvPgo8cGF0aCBkPSJNMjAuMTc5IDE4LjgxNDlIMTcuNjMwNVYxOS4xNzA2SDIwLjE3OVYxOC44MTQ5WiIgZmlsbD0iIzAwMjlGRiIvPgo8cGF0aCBkPSJNMjIuNzA2MyAyMC4wNDY5SDIwLjE2NjFWMjAuMzk3SDIyLjcwNjNWMjAuMDQ2OVoiIGZpbGw9IiMwMDI5RkYiLz4KPHBhdGggZD0iTTE2Ljg4MjYgMTguODEwNUgxNC4yMTA4VjE5LjE1MjJIMTYuODgyNlYxOC44MTA1WiIgZmlsbD0iIzAwMjlGRiIvPgo8cGF0aCBkPSJNMTkuNDA3MSAxOS45Mzk5SDE2Ljc0NjVWMjAuMjk1NkgxOS40MDcxVjE5LjkzOTlaIiBmaWxsPSIjMDAyOUZGIi8+CjxwYXRoIGQ9Ik0yMS45MzM5IDIxLjE3MTlIMTkuMjczM1YyMS41MjJIMjEuOTMzOVYyMS4xNzE5WiIgZmlsbD0iIzAwMjlGRiIvPgo8L2c+CjwvZz4KPGRlZnM+CjxmaWx0ZXIgaWQ9ImZpbHRlcjBfZF8yNTkyN183NjY2IiB4PSIwLjAwMTcyOTQ5IiB5PSIwLjkxODIzMyIgd2lkdGg9IjM2LjkzNiIgaGVpZ2h0PSIzNi45MzYiIGZpbHRlclVuaXRzPSJ1c2VyU3BhY2VPblVzZSIgY29sb3ItaW50ZXJwb2xhdGlvbi1maWx0ZXJzPSJzUkdCIj4KPGZlRmxvb2QgZmxvb2Qtb3BhY2l0eT0iMCIgcmVzdWx0PSJCYWNrZ3JvdW5kSW1hZ2VGaXgiLz4KPGZlQ29sb3JNYXRyaXggaW49IlNvdXJjZUFscGhhIiB0eXBlPSJtYXRyaXgiIHZhbHVlcz0iMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMTI3IDAiIHJlc3VsdD0iaGFyZEFscGhhIi8+CjxmZU9mZnNldC8+CjxmZUdhdXNzaWFuQmx1ciBzdGREZXZpYXRpb249IjEuMjM0Ii8+CjxmZUNvbXBvc2l0ZSBpbjI9ImhhcmRBbHBoYSIgb3BlcmF0b3I9Im91dCIvPgo8ZmVDb2xvck1hdHJpeCB0eXBlPSJtYXRyaXgiIHZhbHVlcz0iMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMCAwIDAgMC45NSAwIi8+CjxmZUJsZW5kIG1vZGU9Im5vcm1hbCIgaW4yPSJCYWNrZ3JvdW5kSW1hZ2VGaXgiIHJlc3VsdD0iZWZmZWN0MV9kcm9wU2hhZG93XzI1OTI3Xzc2NjYiLz4KPGZlQmxlbmQgbW9kZT0ibm9ybWFsIiBpbj0iU291cmNlR3JhcGhpYyIgaW4yPSJlZmZlY3QxX2Ryb3BTaGFkb3dfMjU5MjdfNzY2NiIgcmVzdWx0PSJzaGFwZSIvPgo8L2ZpbHRlcj4KPC9kZWZzPgo8L3N2Zz4KDQo=' : 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzIiIGhlaWdodD0iMzIiIHZpZXdCb3g9IjAgMCAzMiAzMiIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGcgY2xpcC1wYXRoPSJ1cmwoI2NsaXAwXzE5NzMyXzY4MzYpIj4KPHBhdGggZD0iTTE2LjAwMzUgMS4zMTcyMWUtMDhDMTkuOTc2MSAwLjAwMDE2MTE4OCAyMy44MDY2IDEuNDc3OSAyNi43NSA0LjE0NTg0QzI5LjY5MzQgNi44MTM3NyAzMS41MzkzIDEwLjQ4MTEgMzEuOTI4NiAxNC40MzQ2QzMyLjMxNzkgMTguMzg4MSAzMS4yMjI3IDIyLjM0NTEgMjguODU2MiAyNS41MzU5QzI2LjQ4OTcgMjguNzI2NiAyMy4wMjA5IDMwLjkyMzEgMTkuMTI0NyAzMS42OTgxQzE1LjIyODQgMzIuNDczMSAxMS4xODMxIDMxLjc3MTIgNy43NzU3MSAyOS43Mjg4QzQuMzY4MyAyNy42ODY1IDEuODQyMzIgMjQuNDQ5OCAwLjY4OTExMyAyMC42NDgzQy0wLjQ2NDA5OCAxNi44NDY3IC0wLjE2MjA5NyAxMi43NTIxIDEuNTM2MzYgOS4xNjA5MkMzLjIzNDgyIDUuNTY5NyA2LjIwODMgMi43Mzg2IDkuODc4NDcgMS4yMTgyN0MxMS44MjAzIDAuNDEzODggMTMuOTAxNiAtOC41MjYyMWUtMDUgMTYuMDAzNSAxLjMxNzIxZS0wOFoiIGZpbGw9IiMwMDI5RkYiLz4KPHBhdGggZD0iTTIzLjI1NTYgMjYuNjMzMlYyNC4xMjk0SDIyLjY5NTVWMjYuMDczSDguODU0OFYyNC4xMjk0SDguMjk0NjhWMjYuNjMzMkgyMy4yNTU2WiIgZmlsbD0id2hpdGUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMC4yODAwNjMiIHN0cm9rZS1taXRlcmxpbWl0PSIxMCIvPgo8cGF0aCBkPSJNMjMuNjI4NCA1LjAzMTI1VjcuNTM1SDIzLjA2ODJWNS41OTEzOEg5LjIzODcxVjcuNTM1SDguNjc4NTlWNS4wMzEyNUgyMy42Mjg0WiIgZmlsbD0id2hpdGUiIHN0cm9rZT0id2hpdGUiIHN0cm9rZS13aWR0aD0iMC4yODAwNjMiIHN0cm9rZS1taXRlcmxpbWl0PSIxMCIvPgo8cGF0aCBmaWxsLXJ1bGU9ImV2ZW5vZGQiIGNsaXAtcnVsZT0iZXZlbm9kZCIgZD0iTTE1LjU0MDEgMjIuNTY5OUgxMy4wMTM5VjIxLjM4OEgxMS43NTA5VjIwLjE5NzhIMTAuNDgyMlYxOS4zMzI0SDEyLjY2OTVWMjAuNTE0MkgxMy45MzU0VjIxLjcwNDVIMTguMDYzNVYyMC41MTQySDE5LjMyMVYxNy44MjI4SDE2Ljc5NzZWMTYuNjM1NEgxNC4yNzQyVjE1LjQ1NjNIMTEuNzUwOVYxNC4yNjA0SDEwLjQ4MjJWMTIuMjEwNEgxMS43NTA5VjExLjAyMjlIMTMuMDEzOVY5LjgzNTQ0SDE1LjQ3MDFWNy44NzVIMTYuNTE0N1Y5LjgzNTQ0SDE4Ljk4MjFWMTEuMDIyOUgyMC4yNDI0VjEyLjIxMDRIMjEuNTA1NVYxMy4wNzg2SDE5LjMyMVYxMS44OTExSDE4LjA2MzVWMTAuNzAzNkgxMy45MzU0VjExLjg5MTFIMTIuNjY5NVYxNC41ODgxSDE1LjE5NTZWMTUuNzdIMTcuNzE5VjE2Ljk1NzRIMjAuMjQyNFYxOC4xNDQ5SDIxLjUwNTVWMjAuMTk3OEgyMC4yNDI0VjIxLjM4OEgxOC45ODIxVjIyLjU2OTlIMTYuNDU4NyIgZmlsbD0id2hpdGUiLz4KPHBhdGggZmlsbC1ydWxlPSJldmVub2RkIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIGQ9Ik0xMy4wMTc4IDI0LjUzMTdIMTUuNDcxMlYyMi41NzEzSDE2LjUxODZWMjQuNTMxN0gxOC45ODYiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0xNS4yMDc2IDE0LjI5NDRIMTIuNTM1OFYxNC42MzYxSDE1LjIwNzZWMTQuMjk0NFoiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0xNy43MDkzIDE1LjQyODdIMTUuMTYwOFYxNS43ODQ0SDE3LjcwOTNWMTUuNDI4N1oiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0yMC4yMzY2IDE2LjY2MDZIMTcuNjk2NFYxNy4wMTA3SDIwLjIzNjZWMTYuNjYwNloiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0xNC40MTI5IDE1LjQyNDNIMTEuNzQxMVYxNS43NjZIMTQuNDEyOVYxNS40MjQzWiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTE2LjkzNzMgMTYuNTUzN0gxNC4yNzY3VjE2LjkwOTRIMTYuOTM3M1YxNi41NTM3WiIgZmlsbD0id2hpdGUiLz4KPHBhdGggZD0iTTE5LjQ2NDIgMTcuNzg1NkgxNi44MDM2VjE4LjEzNTdIMTkuNDY0MlYxNy43ODU2WiIgZmlsbD0id2hpdGUiLz4KPC9nPgo8ZGVmcz4KPGNsaXBQYXRoIGlkPSJjbGlwMF8xOTczMl82ODM2Ij4KPHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiBmaWxsPSJ3aGl0ZSIvPgo8L2NsaXBQYXRoPgo8L2RlZnM+Cjwvc3ZnPgoNCg=='}"></span>`;
   } else if (market.address) {
@@ -838,7 +885,7 @@ function asset(market, detailed = false) {
   } else {
     logo = '<span class="icon usdc">$</span>';
   }
-  const detail = market.protocol + (market.expiry ? ' · ' + market.expiry.slice(0,10) : '');
+  const detail = market.protocol + (market.chain===8453?' · Base':'') + (market.expiry ? ' · ' + market.expiry.slice(0,10) : '');
   return logo + (detailed || market.expiry ? `<span><strong>${market.name}</strong><small>${detail}</small></span>`
     : `<strong>${market.name}</strong><em>${detail}</em>`);
 }
@@ -876,8 +923,8 @@ function tickStep(domain) {
 // Stack gross income above zero, fees and YT depreciation below. Net income
 // is shown separately so a negative outcome never gets hidden by subtraction.
 function chartHTML(samples, state) {
-  const max = Math.max(0, ...samples.map(s => s.base + s.addedValue));
-  const min = Math.min(0, ...samples.map(s => -s.loss - state.fees));
+  const max = Math.max(0, ...samples.map(s => s.base + s.addedValue + Math.max(0,-s.loss)));
+  const min = Math.min(0, ...samples.map(s => -Math.max(0,s.loss) - state.fees));
   if (max === min) {
     return {chart:'<p class="empty">暂无新增收益，可在「估值情景」查看持币价值。</p>',legend:''};
   }
@@ -894,12 +941,12 @@ function chartHTML(samples, state) {
   }
   const block = (value, bottom, cls) => value ? `<span class="rect ${cls}" style="height:${height(value)}%;bottom:${bottom}%"></span>` : '';
   const bars = samples.map((s, i) => {
-    const cost = s.loss+state.fees;
+    const cost = Math.max(0,s.loss)+state.fees;
     const date = dayLabel(s.days);
     const tip = `<strong>持有 ${date}</strong>新增 ${fmt(s.earned)} JANE<br>空投 ${money(s.addedValue)}<br>底息 ${money(s.base)}<br>${cost?'成本 '+money(cost)+'<br>':''}净收益 ${money(s.net)}`;
     return `<button class="column" aria-label="${tip.replace(/<[^>]+>/g,' ')}">
       ${block(s.addedValue,zero,s.base ? 'flat' : '')}
-      ${block(s.base,zero+height(s.addedValue),'light')}
+      ${block(s.base+Math.max(0,-s.loss),zero+height(s.addedValue),'light')}
       ${block(cost,zero-height(cost),'start negative-bar')}
       <span class="day">${Number.isInteger(s.days) ? date : +s.days.toFixed(1)+' 天'}</span>
       <span class="tooltip" style="${i < samples.length / 2 ? 'left':'right'}:5%">${tip}</span>
@@ -920,10 +967,10 @@ const sourcesHTML = `
   <h3>收益与成本</h3>
   <p>默认按本金 × [(1 + APY)<sup>天数 / 365</sup> − 1] 折算底息，也可选择单利。净收益 = 底息 + 新增 JANE 价值 − YT 价格损耗 − 自填费用。综合年化 = 净收益 ÷ 本金 × 365 ÷ 持有天数。不计已有 JANE 的价值变化，也不将奖励复投。</p>
   <h3>各策略的口径</h3>
-  <p>USD3 与 sUSD3 按金额计算。sUSD3 先承担信用损失，赎回可能受限。Morpho 金库按市场合计的奖励率估算。Curve 使用无加成的 CRV 年化及底息。LCC 按 7.5% 保证金、单轮承诺和未被调用估算，基础年化使用快照。</p>
-  <p>Pendle 的 YT 按投入 ÷ YT 折价比例计算名义金额，只计协议基础收益，未计临时补贴。提前卖出假设隐含收益率不变，到期 YT 归零。LP 用池内有效计奖权重，YT 与 LP 都包含底层转付的 JANE。PT 没有 JANE 奖励。计息最长到到期日。</p>
+  <p>USD3 与 sUSD3 按金额计算。sUSD3 先承担信用损失，赎回可能受限。Morpho 展示金库自身规模，采用最近的 7 天历史 APY，奖励按市场合计奖励率估算。Curve LP 的周均 APR 和 CRV 按单利，LlamaLend 借贷底息按所选方式，CRV 按单利。手填年化会替代整项利率。LCC 按 7.5% 保证金、单轮承诺和未被调用估算，基础年化使用快照。</p>
+  <p>Pendle 的 YT 按投入 ÷ YT 折价比例计算名义金额，底息扣除 5% 收益费，JANE 沿用 Farm 净展示口径，不额外扣减。可主动查询 USDC 买入报价，仅向 Pendle 发送模拟金额和公开代币信息，未计临时补贴。提前卖出假设隐含收益率不变，到期 YT 归零。LP 用池内有效计奖权重，YT 与 LP 都包含底层转付的 JANE。PT 没有 JANE 奖励。计息最长到到期日。</p>
   <h3>数据与限制</h3>
-  <p>打开页面或点击刷新时读取公开市场数据，失败时沿用上次成功值或 2026 年 12 月 13 日的内置快照。手动输入只留在本页。未模拟大额交易对池子的影响、滑点、坏账、脱锚、清算和协议变化。所有结果仅供情景测算。</p>
+  <p>页面可见时每 5 分钟、打开页面或点击刷新时读取公开市场数据，失败时沿用上次成功值或 标注日期的内置快照。手动输入只留在本页。未模拟大额交易对池子的影响、滑点、坏账、脱锚、清算和协议变化。所有结果仅供情景测算。</p>
   <p><a href="https://app.3jane.xyz/farm">3Jane Farm</a> · <a href="https://www.3jane.xyz/reports/3jane-liquidity-mining-program-is-live">官方奖励规则</a> · <a href="https://app.3jane.xyz/lcc">LCC</a> · <a href="https://app.pendle.finance/">Pendle</a> · <a href="https://app.morpho.org/">Morpho</a> · <a href="https://curve.finance/">Curve</a> · <a href="https://3j.menglayer.cc/">参考计算器</a></p>`;
 
 
@@ -965,7 +1012,7 @@ const clock = when => new Date(when).toLocaleTimeString('zh-CN',{hour12:false});
 const selected = () => byId(state.id);
 const effective = m => m.id === state.id ? state : {...state, apy:null, weekly:null, discount:null};
 const active = m => daysLeft(m,Date.now()) > 0;
-const isOffline = m => !m.checked || m.failed;
+const isOffline = m => !m.checked || m.failed || Date.now()-m.checked>360000;
 const scrollToSection = id => $(id).scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant':'smooth'});
 
 function message(text) {
@@ -1105,7 +1152,7 @@ function controls(m, r) {
   $('interest').value = state.interest;
   $('apy').placeholder = rounded(m.apy*100).toString();
   $('discount-label').hidden = m.kind !== 'yt';
-  $('weekly-label').hidden = m.kind === 'pt';
+  $('weekly-label').hidden = m.kind === 'pt' || !!m.target || (m.chain===8453 && m.kind==='lp');
   if (m.kind === 'yt') $('discount').placeholder = rounded(m.discount*100,6).toString();
   $('weekly').placeholder = rounded(estimate(m, {...state, amount:1000, weekly:null}).weekly).toString();
   $('overrides').hidden = !overrides.some(id => state[id] != null) && !state.held && !state.fees && state.interest === 'apy';
@@ -1154,6 +1201,11 @@ function renderResults(m, r, now) {
     $('scenarios').innerHTML = invalid ? empty : scenarioTable(state,r);
   }
   const notes = [];
+  if (m.target) notes.push('仅适用于已登记的原生 USD3。按 '+percent(m.target)+' 目标折算（抵押为借款前），按 2 月 15 日 UTC 零点截断，普通奖励计入目标，超额可能收回。以假设价格代替 TGE 后 3 日均价，未计 1,800 万枚共享补贴上限。提前退出会失去资格。');
+  if(m.id==='morpho') notes.push('显示金库自身规模，底息采用最近 7 天历史 APY。奖励率按 Farm 市场合计估算。');
+  if(m.sourceTime) notes.push('行情时间 '+new Date(m.sourceTime).toLocaleString('zh-CN')+' · 同步时间为本机读取时间。');
+  if(m.protocol==='Curve') notes.push('默认按无加成、已质押计算，CRV 按单利。');
+  if(m.kind==='yt') notes.push('底息已扣 5% 收益费。JANE 按 Farm 口径，未另扣费。提前退出未计卖出滑点。');
   if (state.held) notes.push('总价值含已有 '+fmt(state.held)+' JANE。本次新增 '+fmt(r.earned)+' JANE，净收益仅计本次新增。');
   if (state.fees) notes.push('净收益已扣除 '+money(state.fees)+' 费用。');
   if (m.kind === 'yt') {
@@ -1163,7 +1215,7 @@ function renderResults(m, r, now) {
   if (m.kind === 'pt') notes.push('PT 不分配 JANE，仅计算持有期间的基础收益。');
   if (m.kind === 'lcc') notes.push(`按 7.5% 保证金折算，承诺金额 ${money(r.notional)}。仅估算未被调用的情形，基础年化采用快照。资金被调用后需要履约，违约可能损失保证金。`);
   if (m.expiry && r.remaining < state.days) notes.push('市场于 '+m.expiry.slice(0,10)+' 到期，已将计算期缩短至 '+dayLabel(r.days)+'。');
-  if (m.tvl && r.notional > m.tvl*.05) notes.unshift('名义金额约占当前计奖规模的 '+percent(r.notional / m.tvl)+'。按当前单位奖励外推，未计滑点或稀释，实际可能无法按此价格成交。');
+  if (m.tvl && r.notional > m.tvl*.05) notes.unshift('名义金额约占当前计奖规模的 '+percent(r.notional / m.tvl)+'。按当前单位奖励外推，未计奖励稀释及退出滑点，实际可能无法按此价格成交。');
   if (r.tokens > state.supply*1e9) notes.push('合计 JANE 超过设定供应量，请检查持仓和奖励参数。');
   $('notes').hidden = !notes.length || invalid;
   $('notes').innerHTML = notes.map(note => '<p>'+note+'</p>').join('');
@@ -1191,7 +1243,7 @@ function renderCompare(now) {
   $('strategies').innerHTML = rows.map(({m,r}) => {
     const current = m.id === state.id;
     const time = r.days < state.days ? ' · '+dayLabel(r.days) : '';
-    const dataNote = m.waiting ? '同步中' : isOffline(m) ? '快照' : m.baseStale ? '底息快照' : '';
+    const dataNote = m.waiting ? '同步中' : isOffline(m) ? (m.checked?'上次同步 '+clock(m.checked):'快照 '+SNAPSHOT.slice(5,10)) : m.baseStale ? '底息快照' : '';
     const risk = m.tvl && r.notional > m.tvl * .05 && !issues.size ? '<small class="risk">大额估算</small>' : '';
     const short = issues.size ? ()=>'—' : n=>n;
     return `<tr data-id="${m.id}" class="${current?'chosen':''}">
@@ -1199,7 +1251,7 @@ function renderCompare(now) {
         ${current?'<span class="selected">当前</span>':''}${dataNote?'<em class="old">'+dataNote+'</em>':''}</button></td>
       <td>${m.tvl?'$'+compact(m.tvl):'—'}</td><td>${percent(r.apy)}</td>
       <td>${short(quantity(r.earned))}${time?'<small>'+time+'</small>':''}${risk}</td>
-      <td>${short(usd(r.net))}</td><td class="${!r.annual || issues.size ? '':r.annual>0?'positive':'negative'}">${short(percent(r.annual))}</td>
+      <td>${short(usd(r.net))}</td><td class="${!r.annual || issues.size ? '':r.annual>0?'positive':'negative'}">${short(percent(r.annual))}<small>不含 JANE ${short(percent(r.cashApr))}</small>${m.kind==='yt'?'<small>'+(r.quote?'买入报价':'理论估算')+'</small>':''}</td>
       <td>${icon(current?'check':'arrow')}</td></tr>`;
   }).join('') || '<tr><td colspan="7">暂无可用市场</td></tr>';
   $('expand').hidden = items.length <= 6;
@@ -1216,6 +1268,8 @@ function render() {
   controls(market,result);
   renderResults(market,result,now);
   renderCompare(now);
+  updateExtras(market,result);
+  paintWallets();
 }
 
 function openDialog(title, html) {
@@ -1244,14 +1298,19 @@ function showInfo(key) {
   const rows = [
     detail(m.name,dayLabel(r.days)),
     detail('基础年化',percent(r.apy)),
-    ...(m.tvl ? [detail('计奖规模',money(m.tvl)),detail('池子每周直接排放',fmt(m.emissions,0)+' JANE')] : []),
-    detail('我的每周直接奖励',fmt(r.direct,4)+' JANE'),
+    ...(m.tvl ? [detail(m.groupTvl?'金库规模':'计奖规模',money(m.tvl)),...(m.groupTvl?[detail('全市场计奖规模',money(m.groupTvl))]:[]),detail(m.groupTvl?'全市场每周排放':'池子每周直接排放',fmt(m.emissions,0)+' JANE')] : []),
+    detail(m.target?'目标调整前每周奖励':'我的每周直接奖励',fmt(r.direct,4)+' JANE'),
     ...(r.extra ? [detail('底层转付 / 周',fmt(r.extra,4)+' JANE')] : []),
+    ...(m.target?[detail('目标调整前预计新增',fmt(r.normal)+' JANE'),detail('目标差额',money(r.gap))]:[]),
     detail('本次新增',fmt(r.earned,4)+' JANE'),
     detail('已有 JANE',fmt(state.held,4)+' JANE'),
     detail('JANE 单价',unitPrice(r.price)),
     detail('合计估值',money(r.value)),
     detail('基础收益',money(r.base)),
+    ...(m.kind==='yt'?[detail('已扣 YT 收益费',money(r.ytFee))]:[]),
+    detail('不含 JANE 净收益',money(r.cash)),
+    detail('不含 JANE 年化',percent(r.cashApr)),
+    detail('JANE 估值年化',percent(r.rewardApr)),
     detail('新增 JANE 估值',money(r.addedValue)),
     detail('费用与 YT 价格损耗',money(state.fees+r.loss)),
     detail('净收益',money(r.net)),
@@ -1356,6 +1415,191 @@ function listen() {
     if (id) chooseMarket(id);
   });
 }
+
+const ytTokens={
+ 'yt-USD3-2027-07-15':'0x8eb6cecae614de268d623564397210f007c81850',
+ 'yt-sUSD3-2027-07-15':'0xe603db6357cfd973923561d63ad533f45c0b48bd',
+ 'yt-USD3-2027-03-25':'0x431be6509a5c81e6575629bcd14a06ed79823115'
+};
+function updateExtras(m,r){
+  const hide=issues.size||!r.days;
+  $('split').innerHTML=hide?'':`<span>不含 JANE <b>${usd(r.cash)} · ${percent(r.cashApr)}</b></span><span>新增 JANE <b>${usd(r.addedValue)} · ${percent(r.rewardApr)}</b></span>`;
+  $('sensitivity').innerHTML=hide?'':['最低供应','当前供应','最高供应'].map((title,i)=>{
+    const supply=[SUPPLY_MIN/1e9,state.supply,SUPPLY_MAX/1e9][i];
+    const res=estimate(m,{...state,supply});
+    return `<span>${title} ${fmt(supply)}B <b>${percent(res.annual)}</b></span>`;
+  }).join('');
+  $('quoteBox').hidden=m.kind!=='yt';
+  $('quoteBtn').disabled=!!hide||!state.amount||state.discount!=null||!!m.quoting;
+  set('quoteText',m.quoting?'查询中…':state.discount!=null?'手动折价生效':r.quote?
+    fmt(r.quote.out)+' YT · 已含买入价差 · '+clock(r.quote.at)+'（60 秒有效）':
+    (m.quoteError||'理论折价估算')+' · 查询会向 Pendle 发送模拟 USDC 金额');
+}
+$('quoteBtn').onclick=async()=>{
+  const m=selected(),amount=state.amount;
+  m.quoting=true; m.quote=null; render();
+  try {
+    const input=m.chain===1?'0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48':'0x833589fcd6edb6e08f4c7c32d4f71b54bda02913';
+    const output=ytTokens[m.id];
+    const params=new URLSearchParams({tokensIn:input,tokensOut:output,amountsIn:String(BigInt(Math.round(amount*1e6))),slippage:'0.005',receiver:'0x000000000000000000000000000000000000dead'});
+    const response=await readJSON('https://api-v2.pendle.finance/core/v2/sdk/'+m.chain+'/convert?'+params);
+    const token=response.routes[0].outputs.find(x=>x.token.toLowerCase()===output);
+    const out=Number(token.amount)/(m.chain===1?1e6:1e18);
+    if(!Number.isFinite(out)||out<=0) throw Error();
+    m.quote={out,amount,at:Date.now()};m.quoteError='';
+    const q=m.quote;
+    setTimeout(()=>{if(m.quote===q){m.quote=null;m.quoteError='报价已过期，恢复理论估算';render()}},60010);
+  }catch{m.quoteError='报价失败，使用理论估算'}
+  finally{m.quoting=false;render()}
+};
+
+const storageKey='3j.watch.v1';
+const normalize=list=>[...new Set(list.map(a=>a.trim().toLowerCase()).filter(Boolean))];
+const valid=list=>list.length>0&&list.length<=2&&list.every(a=>/^0x[0-9a-f]{40}$/.test(a));
+let accounts=[],balances=[],loadId=0,loading=false,updated=0,localWarning='';
+try{
+  const saved=normalize(JSON.parse(localStorage.getItem(storageKey)||'[]'));
+  if(valid(saved)) accounts=saved;
+}catch{}
+$('portfolio').innerHTML=`<div class="heading"><h2>我的 3Jane</h2><button class="quiet" id="syncWallet">刷新持仓</button></div>
+<details id="editAccounts"><summary>管理地址</summary>
+<form id="addresses"><input id="addr0" placeholder="钱包地址 1" aria-label="钱包地址 1" spellcheck="false"><input id="addr1" placeholder="钱包地址 2（可选）" aria-label="钱包地址 2" spellcheck="false">
+<button>保存并合并</button><button type="button" id="forget">清除地址</button></form>
+<p>地址仅保存在当前浏览器。只读查询会向公共 RPC 和 3Jane 发送地址，无需连接钱包或签名。重复地址只计一次。</p></details>
+<div id="combined" aria-live="polite"></div>`;
+const syncInputs=()=>{for(let i=0;i<2;i++)$('addr'+i).value=accounts[i]||'';};
+function saveAccounts(next){
+  accounts=next; balances=[]; updated=0;localWarning='';loadId++;loading=false;
+  try{if(next.length)localStorage.setItem(storageKey,JSON.stringify(next));else localStorage.removeItem(storageKey)}
+  catch{localWarning='浏览器限制本地存储，改动仅在本页有效。'}
+  syncInputs();$('editAccounts').open=!next.length;
+  loadWallets();
+}
+$('addresses').onsubmit=e=>{
+  e.preventDefault();
+  const next=normalize([$('addr0').value,$('addr1').value]);
+  if(!valid(next)){message('请填写有效的 0x 地址');return}
+  saveAccounts(next);
+};
+$('forget').onclick=()=>saveAccounts([]);
+$('watch').onclick=()=>scrollToSection('portfolio');
+$('syncWallet').onclick=()=>{refresh(true);loadWallets()};
+const contracts={
+ jane:'0x333333330522f64ee8d0b3039c460b41670e3404',
+ distributor:'0xac6985d4dbcd89ccad71db9bf0309eaf57f064e8',
+ usd3:'0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc',
+ susd3:'0xf689555121e529ff0463e191f9bd9d1e496164a7',
+ morpho:VAULT, ...ytTokens,
+ 'pt-USD3-2027-07-15':'0xd59836101ff3b1dfb1da95ba541a68ae3d5fd76e',
+ 'pt-sUSD3-2027-07-15':'0xc4ed1e8f94219e5c9dab89fc77317dfc11ebad85',
+ 'pt-USD3-2027-03-25':'0xd0a3fdc6c4d8c427dc57402c837f99942c65a7a8',
+ base:'0x03bd1feb4b9be3d968d2cff39422da310a8b2f31'
+};
+const word=n=>n.toString(16).padStart(64,'0');
+async function batch(base,calls){
+  const urls=base?['https://base-rpc.publicnode.com','https://mainnet.base.org']:['https://ethereum-rpc.publicnode.com','https://eth.drpc.org'];
+  for(const url of urls)try{
+    const responses=await readJSON(url,calls.map(([to,data],id)=>({id,jsonrpc:'2.0',method:'eth_call',params:[{to,data},'latest']})));
+    return calls.map((_,id)=>{
+      const v=responses.find(x=>x.id===id)?.result;
+      if(!/^0x[0-9a-f]{64}$/i.test(v))throw Error();
+      return v;
+    });
+  }catch{}
+  throw Error('RPC');
+}
+async function readAccount(address){
+  const suffix=word(address.slice(2));
+  async function chain(base){
+    const ids=Object.keys(contracts).filter(id=>id!=='distributor'&&(id==='base'||byId(id)?.chain===8453)===base);
+    const calls=ids.map(id=>[contracts[id],'0x70a08231'+suffix]);
+    if(!base)calls.push([contracts.distributor,'0xc884ef83'+suffix],[contracts.distributor,'0x2eb4a7ab']);
+    const raw=await batch(base,calls);
+    const data={};
+    for(const [i,id] of ids.entries()){
+      let value=BigInt(raw[i]);
+      if(value && ['morpho','susd3'].includes(id)){
+        const [assets]=await batch(false,[[contracts[id],'0x07a2d13a'+word(value)]]);
+        value=BigInt(assets);
+      }
+      data[id]=Number(value)/(id==='jane'||byId(id)?.chain===8453?1e18:1e6);
+    }
+    if(!base){
+      const claimed=BigInt(raw.at(-2));
+      data.claimed=Number(claimed)/1e18;
+      try{
+        const proof=await farmRead('farm:getMerkleClaim',{address,merkleRoot:raw.at(-1)});
+        const amount=BigInt(proof.amount);
+        if(amount>=claimed)data.pending=Number(amount-claimed)/1e18;
+      }catch{}
+    }
+    return data;
+  }
+  const [eth,base]=await Promise.all([chain(false).catch(()=>null),chain(true).catch(()=>null)]);
+  return {address,eth,baseRead:!!base,...eth,...base};
+}
+async function loadWallets(){
+  if(loading)return;
+  const id=++loadId;
+  loading=!!accounts.length;paintWallets();
+  if(!accounts.length)return;
+  const rows=await Promise.all(accounts.map(readAccount));
+  if(id!==loadId)return;
+  balances=rows;updated=Date.now();loading=false;paintWallets();
+}
+function paintWallets(){
+  $('syncWallet').disabled=loading||!accounts.length;
+  const box=$('combined');
+  if(!balances.length){box.textContent=localWarning+(loading?'正在读取链上余额和奖励…':'添加最多两个地址，合并查看 JANE 和持仓预期。');return}
+  const price=priceOf(state.fdv,state.supply);
+  const missing=balances.some(x=>!x.eth||!x.baseRead||x.pending==null);
+  let stale=false;
+  const rows=balances.map(x=>{
+    let cash=0,earned=0,principal=0;
+    const positions=[];
+    for(const [id,n] of Object.entries(x)){
+      const m=byId(id);
+      if(!m||typeof n!=='number'||!n||!active(m))continue;
+      if(isOffline(m)||m.baseStale)stale=true;
+      const amount=m.kind==='yt'?n*m.discount:m.kind==='pt'?n*(1-m.discount):n;
+      const r=estimate(m,{...DEFAULTS,amount,days:state.days,fdv:state.fdv,supply:state.supply,useQuote:false});
+      cash+=r.cash;earned+=r.earned;principal+=amount;
+      positions.push(m.name+(m.expiry?' '+m.expiry.slice(0,10):'')+' × '+fmt(n,6)+' · 预计 '+fmt(r.earned)+' JANE · 不含 JANE '+money(r.cash));
+    }
+    return {...x,cash,earned,principal,positions};
+  });
+  const sum=k=>rows.reduce((a,b)=>a+(b[k]??0),0);
+  const held=sum('jane')+sum('pending'),earn=sum('earned'),cash=sum('cash'),net=cash+earn*price;
+  const card=(label,val,sub)=>`<div>${label}<b>${val}</b>${sub}</div>`;
+  const principal=sum('principal');
+  const apr=principal>0?net/principal*365/state.days:null;
+  const invalid=['fdv','supply','days'].some(key=>issues.has(key));
+  box.innerHTML=`<p>${localWarning}${loading?'更新中 · ':''}${accounts.length} 个地址 · ${clock(updated)} · ${missing?'部分数据缺失，仅汇总成功项':'合并持仓'}${stale?' · 部分行情为快照':''}</p>
+  <div class="walletGrid">${card('持有及可领 JANE',quantity(held),invalid?'—':usd(held*price))}
+  ${invalid?'请检查估值和期限参数':card(state.days+' 天预计新增',quantity(earn)+' JANE',usd(earn*price))+card('预期净收益',usd(net),'不含 JANE '+usd(cash))+card('期末 JANE 估值',usd((held+earn)*price),quantity(held+earn)+' JANE')}</div>
+  ${invalid?'':`<p>在期持仓参考市值 <b>${usd(principal)}</b>（不含 JANE） · 预计综合年化 <b>${percent(apr)}</b> · 累计已领 <b>${quantity(sum('claimed'))}</b> JANE</p>`}
+  ${rows.map(x=>`<div class="walletRow"><b>${x.address.slice(0,8)}…${x.address.slice(-6)}</b>　${x.eth?'钱包 '+fmt(x.jane)+' · 累计已领 '+fmt(x.claimed)+' · 可领 '+(x.pending==null?'未知':fmt(x.pending))+' JANE':'以太坊读取失败'}${x.baseRead?'':' · Base 读取失败'}<br>${invalid?'':x.positions.join('<br>')||'未检测到已支持的有效持仓'}</div>`).join('')}
+  <p>累计已领仅作核对。预测随上方天数、FDV 和供应量变化，按当前参考价持有，扣除 YT 损耗与底息费。未结算周期、历史成本、交易费、借贷、LP、LCC 和定息补贴均未计入。仅追踪钱包内 USD3、sUSD3、CS 金库、在期 PT / YT。稳定币按 1 美元估算。</p>`;
+}
+syncInputs();
+const imported=normalize(new URLSearchParams(location.hash.slice(1)).getAll('wallet'));
+if(valid(imported)){
+  history.replaceState(null,'',location.pathname+location.search);
+  if(!accounts.length||accounts.join()===imported.join())saveAccounts(imported);
+  else{
+    imported.forEach((a,i)=>$('addr'+i).value=a);
+    $('editAccounts').open=true;
+    message('已有本地地址，点击保存后替换');
+    loadWallets();
+  }
+  requestAnimationFrame(()=>scrollToSection('portfolio'));
+}else loadWallets();
+let lastAuto=Date.now();
+function autoRefresh(){
+  if(!document.hidden&&Date.now()-lastAuto>=300000){lastAuto=Date.now();refresh();loadWallets()}
+}
+setInterval(autoRefresh,30000);
+document.addEventListener('visibilitychange',autoRefresh);
 
 decorate();
 listen();
